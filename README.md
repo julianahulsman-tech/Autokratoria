@@ -11,7 +11,7 @@ Up to 3 teams of 1 to 3 players. Every team has 8 pops, shared between its playe
 
 ## Controls
 
-- **Mouse:** drag a pop onto a tile to build. Right-click to ping a place for your team.
+- **Mouse:** drag a pop onto a tile, or click the tile, and choose a building or a temple. Right-click to ping a place for your team.
 - **No mouse:** tick "I don't have a mouse" on the start screen. Tap a tile, choose how many pops to send, and tap what to build. On a keyboard: arrows or WASD move, 1 to 9 choose, + and − change the pops, P pings, Esc shows all keys.
 
 ## Files
