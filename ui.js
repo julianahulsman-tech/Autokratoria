@@ -20,6 +20,13 @@
   const jobName = j => j.kind === 'road' ? (v.villages.some(o => o.tile === j.tile) ? 'Road to ' + v.villages.find(o => o.tile === j.tile).name : 'Road') : j.kind === 'take' ? 'Taking over a road' : j.kind === 'temple' ? 'Temple of ' + G.GODS[j.god].name : (G.BUILD[j.type] || G.GROUNDS[j.type]).name;
   const part = j => j.kind === 'road' ? (j.laid + j.done / G.WORK.road) / Math.max(1, j.laid + j.tiles) : Math.min(1, j.done / j.need);
 
+  // ---- playing without a mouse: tap a tile, choose how many pops, tap what to build. Every step also has a key.
+  const touch = matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches; // phones and tablets start with it on
+  let easy = store(s => s.getItem('autokratoria-nomouse')), crew = 3; easy = easy === null ? touch : easy === '1';
+  const tick = () => `<label class="tick"><input type="checkbox" id="nomouse" data-nomouse ${easy ? 'checked' : ''}><span><b>I don't have a mouse</b><small>Tap or use keys. No dragging and no right click.</small></span></label>`;
+  const setEasy = on => { easy = on; store(s => s.setItem('autokratoria-nomouse', on ? '1' : '0')); document.querySelectorAll('[data-nomouse]').forEach(b => b.checked = on); $('game').classList.toggle('easy', on); $('game').classList.toggle('keys', on && !touch); if (g) { held = camp = null; draw(); } };
+  const sending = () => Math.max(1, Math.min(crew, v.idle || 1));
+
   let held = null, camp = null, folk = []; // the pop on the pointer, pops waiting on a tile for a choice, and every pop you can grab on the map
 
   // ---- map
@@ -105,14 +112,18 @@
   // ---- the panel for one tile
   const face = k => `<svg class="face" viewBox="-8 -22 220 220" aria-hidden="true"><use href="#t-${k}"/></svg>`;
   function option(id, label, gain, c, need, note, main) {
-    const r = G.check(g, PL, c), n = Math.max(1, Math.min(3, v.idle || v.pops));
+    const r = G.check(g, PL, c), n = easy ? sending() : Math.max(1, Math.min(3, v.idle || v.pops)); if (easy) c = { ...c, pops: Math.min(n, v.idle) };
     return `<button id="${id}" class="act ${r.ok && main !== false ? 'go' : ''}" data-cmd='${JSON.stringify(c)}' aria-disabled="${!r.ok}"><b>${label}</b><small>${gain}</small>${r.cost && Object.keys(r.cost).length ? cost(r.cost) : ''}<small class="c">${need ? `${Math.ceil(need / n / G.speedOf(g, ME))} s with ${n} pops` : ''}${note ? `${need ? '. ' : ''}${note}` : ''}</small>${r.ok ? '' : `<span class="why">${esc(r.why)}</span>`}</button>`;
   }
   const stepper = (j, k) => `<div class="step"><button id="${k}m${j.id}" data-pops="${j.id}" data-d="-1" aria-label="One pop less" ${j.mine ? '' : 'disabled'}>−</button><b>${many(j.pops, 'pop')}${j.mine < j.pops ? `, ${j.mine} yours` : ''}</b><button id="${k}n${j.id}" data-pops="${j.id}" data-d="1" aria-label="One pop more" ${v.idle ? '' : 'disabled'}>+</button><button id="${k}a${j.id}" data-pops="${j.id}" data-d="99" ${v.idle ? '' : 'disabled'}>All idle</button>${j.by === PL || g.players[j.by].bot ? `<button id="${k}x${j.id}" class="quiet" data-cmd='{"do":"cancel","job":${j.id}}'>Cancel</button>` : ''}</div>`;
   const meter = (j, k) => `<div class="jobbar"><i id="${k}b${j.id}" style="background:${TEAM[j.t]}"></i></div>`;
   const live = k => v.jobs.forEach(j => { const e = $(k + 'b' + j.id); if (e) e.style.width = 100 * part(j) + '%'; txt(k + 't' + j.id, secs(j.left)); });
   function drawSel() {
-    if (sel === null) return put('sel', v.phase === 'plan' ? `<h2>${v.players.filter(p => p.team === ME).length > 1 ? 'Plan together' : 'Make your plan'}</h2><p>Your land is outlined in <b>${COLOR[ME]}</b>. Villages with a dashed border are free. Which one will you race to first?</p><p class="dim">Scroll or drag to look around the map. Each match, teams start in different corners.</p>` : `<h2>Your team</h2><p>Drag a pop onto a tile in your area to build there, or onto a free village to start a road to it.</p><p class="dim">Grab one on the map or from the idle pops ribbon. Drop more pops on a job to finish it faster, or click a tile to see all its options.</p>`);
+    if (sel === null) {
+      const swap = `<button id="swap" class="quiet" data-swap="1">${easy ? 'I have a mouse' : "I don't have a mouse"}</button>`, keys = !easy || touch ? '' : `<dl class="keylist">${[['Arrows or WASD', 'move'], ['1 to 9', 'choose from the list'], ['+ and −', 'more or fewer pops'], ['P', 'ping'], ['H', 'home'], ['Z and X', 'zoom'], ['G', 'temple guide'], ['R', 'ready'], ['Esc', 'back to this list']].map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl>`;
+      if (v.phase === 'plan') return put('sel', `<h2>${v.players.filter(p => p.team === ME).length > 1 ? 'Plan together' : 'Make your plan'}</h2><p>Your land is outlined in <b>${COLOR[ME]}</b>. Villages with a dashed border are free. Which one will you race to first?</p><p class="dim">${easy ? 'Tap a place to see what it is. Its Ping button shows it to your team.' : 'Scroll or drag to look around the map. Right-click a place to show it to your team.'}</p>${keys}${swap}`);
+      return put('sel', easy ? `<h2>Your team</h2><p>Tap a tile in your area to build there, or a free village to start a road to it.</p><p class="dim">Choose how many pops to send, then tap what they should do.</p>${keys}${swap}` : `<h2>Your team</h2><p>Drag a pop onto a tile in your area to build there, or onto a free village to start a road to it.</p><p class="dim">Grab one on the map or from the idle pops ribbon. Drop more pops on a job to finish it faster, or click a tile to see all its options. Right-click to ping your team.</p>${swap}`);
+    }
     const i = sel, m = v.map[i], q = v.at[i], o = v.villages.find(o => o.tile === i), own = v.own[i], p = v.path[i], mine = own === ME, T = G.TERRAIN[m];
     let h = '';
     const where = own < 0 ? 'Nobody controls this area yet.' : mine ? `Your area, part of ${esc(G.nearestVillage(g, ME, i).name)}.` : `${esc(name(own))} controls this area.`;
@@ -151,16 +162,18 @@
       else if (p === ME) h += '<p>Your road runs here.</p>';
       else { const r = v.jobs.some(j => j.t === ME && j.kind === 'road' && j.tile === i) ? null : G.roadLeft(g, ME, i); if (r) h += option('b-road', 'Build a road to here', many(r.length, 'tile'), { do: 'road', tile: i }, r.length * G.WORK.road, '', false); }
     }
+    if (easy) h = h.replace('</h2>', `</h2><div class="hand"><button id="pingb" data-ping="${i}">Ping here</button>${h.includes('class="act') ? `<span class="step"><button id="cm" data-crew="-1" aria-label="Send one pop less" ${sending() < 2 ? 'disabled' : ''}>−</button><b>${v.idle ? 'Send ' + many(sending(), 'pop') : 'No idle pops'}</b><button id="cn" data-crew="1" aria-label="Send one pop more" ${sending() >= v.idle ? 'disabled' : ''}>+</button></span>` : ''}</div>`);
     put('sel', h); live('s');
   }
   function drawSide() {
     const mine = v.villages.filter(o => o.t === ME), jobs = v.jobs.filter(j => j.t === ME), me = v.teams.find(o => o.id === ME);
-    put('work', `<h2>Your pops: ${v.idle} idle of ${v.pops}</h2>${jobs.length ? jobs.map(j => `<div class="job" data-job="${j.id}"><button id="wg${j.id}" class="quiet" data-go="${j.tile}">${esc(jobName(j))}</button><span id="wt${j.id}"></span>${meter(j, 'w')}${stepper(j, 'w')}</div>`).join('') : '<p class="dim">Nobody is working. Drag a pop onto the map to start something.</p>'}`); live('w');
+    put('work', `<h2>Your pops: ${v.idle} idle of ${v.pops}</h2>${jobs.length ? jobs.map(j => `<div class="job" data-job="${j.id}"><button id="wg${j.id}" class="quiet" data-go="${j.tile}">${esc(jobName(j))}</button><span id="wt${j.id}"></span>${meter(j, 'w')}${stepper(j, 'w')}</div>`).join('') : `<p class="dim">Nobody is working. ${easy ? 'Tap a tile' : 'Drag a pop onto the map'} to start something.</p>`}`); live('w');
     const near = v.villages.filter(o => o.t === G.FREE).map(o => [Math.min(...mine.map(m => G.dist(m.tile, o.tile))), o]).sort((a, b) => a[0] - b[0]).slice(0, 3);
     const bare = mine.filter(o => !o.god).length;
     put('cities', `<h2>${many(mine.length, 'village')}, ${many(G.templesOf(g, ME).length, 'temple')}, ${many(G.groundsOf(g, ME).length, 'ground')}</h2><p>You get <b>${me.rate} prestige a year</b>.</p>${mine.map(o => `<button id="c${o.id}" class="city" data-go="${o.tile}"><b>${o.god ? face(o.god) : ''}${esc(o.name)}</b><em>${o.count}/${G.CAP}</em><small>${o.god ? 'Temple of ' + G.GODS[o.god].name : 'No temple yet'}</small></button>`).join('')}${bare ? '<p class="dim">To build a temple, place a worshipping ground first: a pier on water, a port on the coast, or a metalworks, forge, stoa or agora on open land.</p>' : ''}${near.length ? '<h3 style="margin-top:12px">Nearest free villages</h3>' + near.map(([, o]) => `<button id="f${o.id}" class="city" data-go="${o.tile}"><b>${esc(o.name)}</b><small>Click to race for it</small></button>`).join('') : ''}`);
     const crew = v.players.filter(p => p.team === ME), alone = crew.length === 1, mates = crew.filter(p => p.bot).map(p => p.name), pals = crew.filter(p => !p.bot && p.id !== PL).map(p => p.name), o = v.orders;
     $('team').hidden = alone; put('team', `<h2>${esc([...pals, ...mates].join(' and '))}</h2>${pals.length ? `<p>You share villages and items with ${esc(pals.join(' and '))}.</p>` : ''}<p>The team has 8 pops: ${v.players.filter(p => p.team === ME && p.pops).map(p => `${p.id === PL ? 'you' : esc(p.name)} ${p.pops}`).join(', ')}.</p>${!mates.length ? '' : `<p>${pals.length ? `<b>${esc(mates.join(' and '))}:</b> ` : ''}${{ free: 'They start buildings with their own pops, and help on your jobs.', help: 'They start nothing new. Their pops join jobs already under way.', stop: 'They lend you all their pops.' }[o]}</p><div class="seg" role="group" aria-label="Orders for your bots">${[['free', 'Build'], ['help', 'Help me'], ['stop', 'Lend me']].map(([k, n]) => `<button id="o-${k}" data-cmd='{"do":"orders","to":"${k}"}' aria-pressed="${o === k}">${n}</button>`).join('')}</div>`}`);
+    const talk = pals.length > 0 && v.phase !== 'end'; $('quick').hidden = !talk; put('quick', talk ? `<h2>Tell your team</h2><div class="quick">${G.QUICK.map((t, n) => `<button id="q${n}" data-say="${n}">${t}</button>`).join('')}</div>` : '');
     put('feed', v.feed.slice().reverse().map(f => `<li><b>${f.year}</b><span>${esc(f.text)}</span></li>`).join(''));
   }
   function drawTop() {
@@ -188,6 +201,22 @@
     ended = true; if (!net) store(s => s.removeItem(SAVE)); const w = v.teams[0], top = Math.max(1, w.prestige), me = v.teams.findIndex(t => t.id === ME) + 1;
     const gods = t => { const n = {}; G.templesOf(g, t).forEach(b => n[b.god] = (n[b.god] || 0) + 1); return [many(G.groundsOf(g, t).length, 'worshipping ground'), Object.keys(n).map(k => G.GODS[k].name).join(', ') || 'no temples'].join(', '); };
     open(`${A.rays()}<div class="vic"><h2 id="dlgt">${w.id === ME ? 'Victory' : 'The match is over'}</h2><div class="card"><p>After 150 years, the gods favour</p><strong>${esc(w.name)}</strong>${A.banner(TEAM[w.id])}<p>${w.id === ME ? 'above every other city!' : `Your team finished number ${me} of ${v.teams.length}.`}</p><div class="final">${v.teams.map(t => `<div><b>${esc(t.name)}</b><em>${A.icon.flame}${num(t.prestige)}</em><u><i style="width:${100 * t.prestige / top}%;background:${TEAM[t.id]}"></i></u><span class="dim">${many(t.villages, 'village')}, ${gods(t.id)}</span></div>`).join('')}</div><div class="row">${net ? net.endButton() : '<button id="again" class="go" data-again="1">Play again</button>'}<button id="shut" data-shut="1">Look at the map</button></div></div>${A.scroll()}${A.scroll()}${A.scroll()}${A.scroll()}</div>`);
+  }
+
+  // ---- pings and quick messages. They are not part of the match: they show for some seconds and are gone.
+  let heard = [], heardN = 0, mineAt = [];
+  const drawSaid = () => put('said', heard.map(m => m.tile === undefined ? `<span><b>${esc(m.who)}:</b> ${G.QUICK[m.n]}</span>` : `<button id="look${m.id}" data-look="${m.tile}"><b>${esc(m.who)}:</b> look here, near ${esc(m.near)}</button>`).join(''));
+  function hear(m) {
+    if (!g || !v) return; const p = g.players[m.seat]; if (!p || (m.tile === undefined && !G.QUICK[m.n])) return;
+    const o = { id: ++heardN, who: m.seat === PL ? 'You' : p.name, n: m.n, tile: m.tile }; if (o.tile !== undefined) o.near = v.villages.reduce((a, b) => G.dist(b.tile, o.tile) < G.dist(a.tile, o.tile) ? b : a).name;
+    heard = [...heard.filter(x => x.who !== o.who || x.n !== o.n || x.near !== o.near), o].slice(-4); drawSaid(); setTimeout(() => { heard = heard.filter(x => x !== o); drawSaid(); }, 8000);
+    if (o.tile === undefined) return;
+    const e = document.createElement('div'); e.className = 'ping'; e.style.cssText = `left:${(o.tile % W + .5) * 100 / W}%;top:${(Math.floor(o.tile / W) + .5) * 100 / H}%`; e.innerHTML = `<i></i><i></i><svg viewBox="-30 -72 60 80"><path d="M0 0C-8 -16 -25 -26 -25 -45A25 25 0 0 1 25 -45C25 -26 8 -16 0 0z" fill="${TEAM[ME]}" stroke="${A.INK}" stroke-width="6" stroke-linejoin="round"/><circle cy="-45" r="9" fill="#fff8e6" stroke="${A.INK}" stroke-width="4"/></svg><b>${esc(o.who)}</b>`;
+    $('pings').append(e); setTimeout(() => e.remove(), 6000);
+  }
+  function tell(m) {
+    if (!g || v.phase === 'end') return; const now = performance.now(); mineAt = mineAt.filter(t => now - t < 4000); if (mineAt.length >= 5) return toast('Wait a moment before you send more'); mineAt.push(now);
+    if (net) net.say(m); hear({ seat: PL, ...m });
   }
 
   // ---- input
@@ -249,7 +278,7 @@
     };
     const end = () => { held = null; key = ''; ghost.hidden = aim.hidden = true; document.body.classList.remove('holding'); };
     const grab = e => {
-      if (!g || held || v.phase === 'end' || e.button) return; let src = null; const free = v.idle - (camp ? camp.n : 0);
+      if (!g || held || v.phase === 'end' || e.button || easy) return; let src = null; const free = v.idle - (camp ? camp.n : 0);
       if (e.target.closest('#popbox')) { if (free > 0) src = { k: Math.floor(Math.random() * free) }; else return toast('All your pops are busy. Drag one off a job instead.'); }
       else if (e.target.closest('#map')) src = popAt(e.clientX, e.clientY, e.pointerType === 'touch');
       if (!src) return; e.stopPropagation(); held = { k: src.k, job: src.job, camp: src.camp, id: e.pointerId, x: e.clientX, y: e.clientY, far: false, map: !!e.target.closest('#map') };
@@ -258,7 +287,7 @@
     game.addEventListener('pointerdown', grab, true);
     game.addEventListener('touchstart', e => { if (held && e.cancelable) e.preventDefault(); }, { passive: false, capture: true }); // the map must not scroll under a held pop
     game.addEventListener('pointermove', e => {
-      if (!held) { if (g && e.pointerType === 'mouse' && !e.buttons) $('scroll').style.cursor = e.target.closest('#map') && popAt(e.clientX, e.clientY) ? 'grab' : ''; return; }
+      if (!held) { if (g && e.pointerType === 'mouse' && !e.buttons) $('scroll').style.cursor = !easy && e.target.closest('#map') && popAt(e.clientX, e.clientY) ? 'grab' : ''; return; }
       if (e.pointerId !== held.id) return; if (!held.far && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 6) { held.far = true; key = ''; } show(e.clientX, e.clientY);
     });
     const back = h => { if (h.camp && camp) camp.n++; };
@@ -284,14 +313,32 @@
     s.addEventListener('click', e => { if (moved) { e.stopPropagation(); moved = false; } }, true);
   }
   $('map').addEventListener('click', e => { const r = $('map').getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H); if (g && x >= 0 && y >= 0 && x < W && y < H) pickTile(y * W + x); });
-  $('scroll').addEventListener('keydown', e => {
-    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -W, ArrowDown: W }[e.key];
-    if (d) { e.preventDefault(); const n = (sel ?? home()) + d; if (n >= 0 && n < G.N) { sel = n; draw(); const s = $('scroll'), x = n % W * px, y = Math.floor(n / W) * px; if (x < s.scrollLeft + px || x > s.scrollLeft + s.clientWidth - 2 * px || y < s.scrollTop + px || y > s.scrollTop + s.clientHeight - 2 * px) goTo(n); } }
-    if (e.key === 'Enter' && sel !== null) $('sel').querySelector('button')?.focus();
+  $('scroll').addEventListener('contextmenu', e => { e.preventDefault(); if (!g || held) return; const i = tileAt(e.clientX, e.clientY); if (i >= 0) tell({ tile: i }); });
+  $('popbox').addEventListener('click', () => { if (easy) toast('Tap a tile on the map to send pops there'); });
+  // Moving the chosen tile by key. The map follows when it gets near an edge or behind the panels.
+  function step(d) {
+    const from = sel ?? home(), n = sel === null ? from : from + d; if (n < 0 || n >= G.N || (Math.abs(d) === 1 && Math.floor(n / W) !== Math.floor(from / W))) return; sel = n; camp = null; draw();
+    const m = $('map').getBoundingClientRect(), x = m.left + (n % W + .5) * px, y = m.top + (Math.floor(n / W) + .5) * px, f = free(); if (x < px * 1.5 || x > f.x * 2 - px || y < 60 + px || y > f.y * 2 - px) goTo(n);
+  }
+  addEventListener('keydown', e => {
+    if (!g || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /^(INPUT|SELECT)$/.test(e.target.tagName) || !(easy || e.target === $('scroll'))) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, click = id => { const b = $(id); if (b && !b.disabled) b.click(); }, job = sel !== null && jobOn(sel);
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -W, ArrowDown: W, ...(easy ? { a: -1, d: 1, w: -W, s: W } : {}) }[k];
+    if (d) step(d); else if (k === 'Enter' && e.target === $('scroll') && sel !== null) $('sel').querySelector('.act,button')?.focus();
+    else if (!easy) return;
+    else if (/^[1-9]$/.test(k)) $('sel').querySelectorAll('.act')[k - 1]?.click();
+    else if (k === '+' || k === '=') click(job ? 'wn' + job.id : 'cn'); else if (k === '-' || k === '_') click(job ? 'wm' + job.id : 'cm');
+    else if (k === 'p') { if (sel === null) toast('Choose a place first, then ping it'); else if (!e.repeat) tell({ tile: sel }); }
+    else if (k === 'h') { sel = home(); goTo(sel); draw(); } else if (k === 'z') click('zin'); else if (k === 'x') click('zout'); else if (k === 'g') click('book'); else if (k === 'r') click('ready');
+    else if (k === 'Escape') { sel = null; panels(true); draw(); } else return;
+    e.preventDefault();
   });
+  document.addEventListener('change', e => { if (e.target.matches('[data-nomouse]')) setEasy(e.target.checked); });
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-cmd],[data-go],[data-pops],[data-shut],[data-again],[data-leave],[data-guide],[data-leaveguide]'); if (!t) return; const d = t.dataset;
+    const t = e.target.closest('[data-cmd],[data-go],[data-pops],[data-shut],[data-again],[data-leave],[data-guide],[data-leaveguide],[data-ping],[data-crew],[data-say],[data-look],[data-swap]'); if (!t) return; const d = t.dataset;
     if (d.guide) { if (!$('guide').open) $('guide').showModal(); drawGuide(); $('gbody').scrollTop = 0; }
+    else if (d.ping) tell({ tile: +d.ping }); else if (d.say) tell({ n: +d.say }); else if (d.look) goTo(+d.look); else if (d.swap) setEasy(!easy);
+    else if (d.crew) { crew = Math.max(1, Math.min(v.idle, sending() + +d.crew)); draw(); }
     else if (d.leaveguide) $('guide').close();
     else if (d.leave) { camp = null; draw(); }
     else if (d.cmd) { if (send(JSON.parse(d.cmd)) && t.closest('#menu')) { camp = null; draw(); } }
@@ -307,11 +354,11 @@
   // ---- running the match
   const shut = () => { if (dlg.open) dlg.close(); g = v = null; net = null; ME = PL = 0; held = camp = null; $('menu').hidden = true; $('game').hidden = true; $('start').hidden = false; };
   // For online.js: start or refresh a match that lives on the server.
-  window.Table = {
+  window.Table = { heard: hear, tick,
     start(game, team, seat, link) { if (dlg.open) dlg.close(); ME = team; PL = seat; net = link; begin(game); }, shut, toast, esc, TEAM,
     update(d) { if (!g || !net) return; Object.assign(g, d); draw(); }, playing: () => !!g,
   };
-  function begin(game) { if (!net) ME = PL = 0; document.documentElement.style.setProperty('--me', TEAM[ME]); landKey = ''; g = game; held = camp = null; sel = null; acc = 0; ended = false; lastFeed = 1e9; $('board')._s = ''; $('start').hidden = true; $('game').hidden = false; scrollTo(0, 0); draw(); lastFeed = g.feedN; setZoom($('scroll').clientWidth < 500 ? 50 : 64, home()); }
+  function begin(game) { if (!net) ME = PL = 0; document.documentElement.style.setProperty('--me', TEAM[ME]); setEasy(easy); heard = []; put('said', ''); $('pings').innerHTML = ''; landKey = ''; g = game; held = camp = null; sel = null; acc = 0; ended = false; lastFeed = 1e9; $('board')._s = ''; $('start').hidden = true; $('game').hidden = false; scrollTo(0, 0); draw(); lastFeed = g.feedN; setZoom($('scroll').clientWidth < 500 ? 50 : 64, home()); }
   $('setup').addEventListener('submit', e => { e.preventDefault(); const f = n => document.querySelector(`[name=${n}]:checked`).value; begin(G.createGame({ seed: (Math.random() * 2 ** 31) | 0, size: +f('size'), teams: +f('teams'), level: f('level'), map: f('map'), name: $('vname').value.trim() || 'Ithaca' })); });
   const saved = () => store(s => { const x = JSON.parse(s.getItem(SAVE)); return x && x.v === 10 ? x : null; });
   const sizes = () => { $('sizetip').textContent = { 1: 'Just you, with all 8 pops.', 2: 'You and 1 bot, with 4 pops each.', 3: 'You and 2 bots. You get 3 pops, and they get 3 and 2.' }[document.querySelector('[name=size]:checked').value]; }; sizes(); $('setup').addEventListener('change', sizes);
@@ -333,7 +380,7 @@
     };
     setTimeout(slice, 60);
   }
-  $('resume').hidden = !saved();
+  $('tick').innerHTML = tick(); $('resume').hidden = !saved();
   const hot = window.claude?.hot; hot?.snapshot?.(() => net ? {} : { g }); hot?.ready?.(d => { if (d?.g?.v === 10 && d.g.phase !== 'end') begin(d.g); });
   window.__test = { hold: on => { still = on; }, game: () => g, skip: n => { while (n-- && g.phase !== 'end') G.tick(g); draw(); }, draw, pick: pickTile, go: goTo };
 }

@@ -8,7 +8,7 @@ const OPTIONS = { map: Object.keys(Game.MAPS), teams: [2, 3], level: Object.keys
 
 class Room {
   constructor(io, code, saved) {
-    this.io = io; this.conns = new Map(); this.sent = [{}, {}, {}];
+    this.io = io; this.conns = new Map(); this.sent = [{}, {}, {}]; this.said = new Map();
     this.d = saved || { code, set: { map: 'great', teams: 3, level: 'normal' }, names: TEAMS.slice(), people: [], host: 0, nextId: 1, game: null };
   }
   get running() { return !!this.d.game && this.d.game.phase !== 'end'; }
@@ -44,6 +44,7 @@ class Room {
     if (m.t === 'join') { if (!this.conns.has(conn)) this.join(conn, m); return; }
     const d = this.d, p = d.people.find(p => p.id === this.conns.get(conn)); if (!p) return; const boss = p.id === this.host;
     if (m.t === 'cmd') return this.act(conn, p, m.c);
+    if (m.t === 'say') return this.pass(conn, p, m);
     if (m.t === 'again') { if (!boss || !d.game || this.running) return; d.game = null; d.people = this.here; d.people.forEach(p => p.seat = null); this.lobby(); return this.io.save(); }
     if (m.t === 'quit') { d.people = d.people.filter(q => q !== p); if (d.game && p.seat !== null) this.standIn(p); this.conns.delete(conn); this.io.close(conn, ''); this.lobby(); return this.io.save(); }
     if (d.game) return;
@@ -78,6 +79,13 @@ class Room {
   act(conn, p, c) {
     const g = this.d.game; if (!g || p.seat === null || !c || typeof c !== 'object' || Array.isArray(c)) return; let r; try { r = Game.command(g, p.seat, c); } catch { r = { ok: false, why: 'That is not possible' }; }
     if (r.ok) this.spread(); else { this.no(conn, r.why); this.state(conn, p); }
+  }
+  // A ping on the map or a quick message goes to the other people in the team, and to nobody else. At most 5 in 4 seconds.
+  pass(conn, p, m) {
+    const whole = (n, top) => Number.isInteger(n) && n >= 0 && n < top, now = Date.now(); if (!this.running || p.seat === null) return;
+    const say = whole(m.tile, Game.N) ? { tile: m.tile } : whole(m.n, Game.QUICK.length) ? { n: m.n } : null; if (!say) return;
+    const mine = (this.said.get(p.id) || []).filter(t => now - t < 4000); if (mine.length >= 5) return this.no(conn, 'Wait a moment before you send more'); this.said.set(p.id, [...mine, now]);
+    for (const [c, id] of this.conns) if (id !== p.id && (this.d.people.find(q => q.id === id) || {}).team === p.team) this.say(c, { t: 'say', seat: p.seat, ...say });
   }
   standIn(p) { const q = this.d.game.players[p.seat]; q.bot = true; q.ready = true; q.think = 3; }
 

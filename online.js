@@ -7,14 +7,14 @@
 
   const show = on => { $('setup').hidden = on; box.hidden = !on; };
   const tell = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-  const link = { cmd: c => tell({ t: 'cmd', c }), endButton: () => you === room?.host ? '<button class="go" id="again2" data-room="again">New match in this room</button>' : '<button class="go" disabled>Waiting for the host</button>' };
+  const link = { cmd: c => tell({ t: 'cmd', c }), say: m => tell({ t: 'say', ...m }), endButton: () => you === room?.host ? '<button class="go" id="again2" data-room="again">New match in this room</button>' : '<button class="go" disabled>Waiting for the host</button>' };
   const draw = html => { if (box._h === html) return; const a = document.activeElement, id = box.contains(a) && a.id, val = id && a.value, at = id && a.selectionStart; box.innerHTML = box._h = html; const b = id && $(id); if (b) { if (b.tagName === 'INPUT') { b.value = val; } b.focus(); try { b.setSelectionRange(at, at); } catch { /* not a text box */ } } };
 
   function form() {
     show(true); room = null; box._h = '';
     draw(`<h1>Play with friends</h1><div class="seg" role="group" aria-label="How to play"><button type="button" data-room="solo" aria-pressed="false">Play with bots</button><button type="button" aria-pressed="true">Play with friends</button></div>
       <p>Make a private room and send your friends the code. Bots play the teams that nobody joins.</p><div><label class="big" for="pname">Your name</label><input id="pname" maxlength="14" autocomplete="nickname" value="${esc(mem().name || '')}"></div>
-      <p class="bad" role="alert" ${note ? '' : 'hidden'}>${esc(note)}</p><button class="go" data-room="new">Make a room</button>
+      <p class="bad" role="alert" ${note ? '' : 'hidden'}>${esc(note)}</p>${T.tick()}<button class="go" data-room="new">Make a room</button>
       <div class="pair2"><div><label class="big" for="pcode">Or join with a code</label><input id="pcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}"></div><button data-room="join">Join room</button></div>`);
   }
   function lobby() {
@@ -22,7 +22,7 @@
     draw(`<h1>Your room</h1><div class="code"><span>Room code<br><b>${room.code}</b></span><button data-room="copy">Copy link</button></div>
       <div class="teams">${room.names.map((n, t) => { const crew = room.people.filter(p => p.team === t), mine = me && me.team === t; return `<div class="crew" style="--c:${T.TEAM[t]}"><div>${mine ? `<input id="tname" maxlength="14" aria-label="Team name" value="${esc(n)}">` : `<h2>${esc(n)}</h2>${crew.length < 3 ? `<button data-team="${t}">Join team</button>` : '<span class="dim">Full</span>'}`}</div><p class="dim">${crew.length ? ['', '8 pops', '4 pops each', '3, 3 and 2 pops'][crew.length] : 'Bots play this team, with 8 pops'}</p><ul>${crew.map(p => `<li>${esc(p.name)}${p.id === you ? ' (you)' : ''}${p.id === room.host ? ', host' : ''}</li>`).join('')}</ul></div>`; }).join('')}</div>
       <div class="opts three">${pick('map', 'Map', Object.entries(G.MAPS).map(([k, m]) => [k, m.name]))}${pick('level', 'Bot skill', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}${pick('teams', 'Teams', [[2, '2'], [3, '3']])}</div>
-      ${(room.moves || []).map(m => `<p class="tipline"><b>${esc(room.people.find(p => p.id === m.id).name)}</b> moves to ${esc(room.names[m.to])} at the start, to keep the teams even.</p>`).join('')}
+      ${T.tick()}${(room.moves || []).map(m => `<p class="tipline"><b>${esc(room.people.find(p => p.id === m.id).name)}</b> moves to ${esc(room.names[m.to])} at the start, to keep the teams even.</p>`).join('')}
       ${boss ? '<button class="go" data-room="start">Start match</button>' : '<p>Waiting for the host to start the match.</p>'}<button class="quiet" data-room="leave">Leave room</button>`);
   }
 
@@ -34,7 +34,7 @@
       if (m.t === 'hi') { you = m.you; if (tries) T.toast('You are back in the match'); tries = 0; save({ code: c, token: m.token }); history.replaceState(null, '', '#' + c); }
       else if (m.t === 'room') { room = m; if (!m.live) { if (T.playing()) T.shut(); lobby(); } else if (!T.playing()) box.hidden = true; const b = document.querySelector('#again2'); if (b && you !== m.host) b.disabled = true; }
       else if (m.t === 'game') { if (m.full && !T.playing()) T.start(m.d, m.team, m.seat, link); else T.update(m.d); }
-      else if (m.t === 'no') T.toast(m.why); else if (m.t === 'bye') refused = m.why;
+      else if (m.t === 'say') T.heard(m); else if (m.t === 'no') T.toast(m.why); else if (m.t === 'bye') refused = m.why;
     };
     s.onclose = e => {
       if (s !== ws) return; ws = null; if (!wanted) return;

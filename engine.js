@@ -51,6 +51,8 @@
   };
   // think: seconds between moves. noise: chance of a careless choice. focus: share of the pops put on big jobs.
   const BOTS = { easy: { think: [16, 28], noise: 0.45, focus: 0.3 }, normal: { think: [7, 12], noise: 0.15, focus: 0.4 }, hard: { think: [2, 4], noise: 0, focus: 0.6 } };
+  // Short messages for the people in a team. Players send only the number, so nobody can type anything rude.
+  const QUICK = ['Need wood', 'Need food', 'Need cotton', 'Need gold', 'Save for a temple', 'Build now', 'Yes', 'No'];
   const NAMES = ['Ithaca', 'Corinth', 'Rhodes'];
   const TOWNS = ['Delphi', 'Olympia', 'Sparta', 'Argos', 'Nemea', 'Megara', 'Delos', 'Naxos', 'Paros', 'Samos', 'Chios', 'Lesbos', 'Knossos', 'Pylos', 'Mycenae', 'Eleusis', 'Aegina', 'Milos', 'Eretria', 'Chalkis', 'Epidaurus', 'Tegea', 'Elis', 'Kythera'];
   const BOT_NAMES = ['Nikos', 'Eleni', 'Petros', 'Daphne', 'Markos', 'Zoe', 'Leon', 'Iris', 'Theo', 'Kallia', 'Andreas', 'Thalia'];
@@ -453,6 +455,6 @@
       teams: g.teams.map(o => o.id === t ? o : { ...o, orders: 'free', res: { wood: 0, food: hasGod(g, o.id, 'dionysus') ? o.res.food - o.res.food % 8 : 0, cotton: 0, gold: 0 } }) };
   }
 
-  const api = { redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod };
+  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof self !== 'undefined' ? self : this);

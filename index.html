@@ -17,6 +17,7 @@
     <fieldset><legend>Rival teams</legend><div class="seg"><input type="radio" name="teams" id="t2" value="2"><label for="t2">1</label><input type="radio" name="teams" id="t3" value="3" checked><label for="t3">2</label></div></fieldset></div>
     <p class="dim" id="sizetip"></p>
     <fieldset><legend>Rival skill</legend><div class="seg"><input type="radio" name="level" id="l1" value="easy"><label for="l1">Easy</label><input type="radio" name="level" id="l2" value="normal" checked><label for="l2">Normal</label><input type="radio" name="level" id="l3" value="hard"><label for="l3">Hard</label></div></fieldset>
+    <div id="tick"></div>
     <button class="go" id="begin">Start match</button>
     <button type="button" class="quiet" id="learn" data-guide="1">Read the temple guide first</button>
     <button type="button" class="quiet" id="resume" hidden>Resume saved match</button>
@@ -24,13 +25,13 @@
   <section id="lobby" hidden></section>
 </main>
 <main id="game" hidden>
-  <section id="world"><div id="scroll" tabindex="0" role="application" aria-label="Shared map. Arrow keys move, Enter selects."><div id="sea"><div id="map"><canvas id="land"></canvas><svg id="board" viewBox="0 0 4400 3600" aria-hidden="true"></svg><i id="aim" hidden></i></div></div></div></section>
+  <section id="world"><div id="scroll" tabindex="0" role="application" aria-label="Shared map. Arrow keys move, Enter selects."><div id="sea"><div id="map"><canvas id="land"></canvas><svg id="board" viewBox="0 0 4400 3600" aria-hidden="true"></svg><div id="pings" aria-hidden="true"></div><i id="aim" hidden></i></div></div></div></section>
   <div id="hud">
     <div id="bar"><i id="sun"></i><div id="clock"><h2 id="year">150 years remaining</h2><span id="age"></span></div><div id="line"><i id="fill"></i></div></div>
-    <div id="left"><section id="goal"><h2>Most prestige wins</h2><div id="rank"></div></section><div id="popbox"></div><div id="sky" role="status"></div></div>
+    <div id="left"><section id="goal"><h2>Most prestige wins</h2><div id="rank"></div></section><div id="popbox"></div><div id="sky" role="status"></div><div id="said" role="status"></div></div>
     <div id="mid"><div id="res"></div><div id="plan"></div><div id="over"></div></div>
     <div id="right"><div id="tools"><div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zhome">Home</button></div></div>
-      <aside><section id="sel" aria-live="polite"></section><section id="work"></section><section id="cities"></section><section id="team"></section><section id="news"><h2>Chronicle</h2><ol id="feed"></ol></section></aside></div>
+      <aside><section id="sel" aria-live="polite"></section><section id="quick" hidden></section><section id="work"></section><section id="cities"></section><section id="team"></section><section id="news"><h2>Chronicle</h2><ol id="feed"></ol></section></aside></div>
     <button id="book" data-guide="1"><i></i><span>Temple guide</span></button><button id="hide">Hide panels</button>
   </div>
 </main>
