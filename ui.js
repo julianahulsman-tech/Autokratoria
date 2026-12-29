@@ -103,7 +103,7 @@
     const spot = k => live && v.at.some(b => b && b.t === ME && b.type === k && !b.god && !v.villages[b.v].god);
     const state = (k, t) => !live ? '' : G.hasGod(g, ME, k) ? '<em class="have">Your team has it</em>' : v.jobs.some(j => j.t === ME && j.god === k) ? '<em class="now">Being built</em>' : spot(t) ? '<em class="now">You can build it now</em>' : '';
     const items = G.RES.map(res => `<li>${A.icon[res]}<b>${res[0].toUpperCase() + res.slice(1)}</b><div>${Object.entries(G.BUILD).filter(([, b]) => b.res === res).map(([k, b]) => `<span>${art(`b-${k}-art`)}${b.name}<small>on ${b.on.map(t => G.TERRAIN[t].name.toLowerCase()).join(' or ')}</small></span>`).join('')}</div></li>`).join('');
-    put('gbody', `<ol class="how"><li>${art('b-sawmill-art')}<b>1. Get items</b>Each resource building gives its item once.</li><li>${art('b-stoa-art')}<b>2. Build a ground</b>Pay its items. A village can hold several.</li><li>${art('t-zeus', '-8 -22 220 220')}<b>3. Add the temple</b>Click the ground and choose a god. It is free.</li><li>${A.icon.flame}<b>4. Earn prestige</b>Every ground of that kind gives 1 a year.</li></ol>
+    put('gbody', `<ol class="how"><li>${art('b-sawmill-art')}<b>1. Get items</b>Each resource building gives its item once. Every building also adds the free land 1 tile around it.</li><li>${art('b-stoa-art')}<b>2. Build a ground</b>Pay its items. A village can hold several.</li><li>${art('t-zeus', '-8 -22 220 220')}<b>3. Add the temple</b>Click the ground and choose a god. It is free.</li><li>${A.icon.flame}<b>4. Earn prestige</b>Every ground of that kind gives 1 a year.</li></ol>
       <p class="tip">A ground makes nothing until your team has a temple of its kind. One temple is enough for all your grounds of that kind. Each village can hold 1 temple, and your team can build each god only once.</p>
       ${Object.entries(G.GROUNDS).map(([t, d]) => `<section><div class="need">${art(`b-${t}-art`)}<h3>${d.name}</h3><p>Build on ${d.where}</p><p class="c">${bold(d.cost)}</p></div><div class="pair">${d.gods.map(k => { const o = G.GODS[k]; return `<article style="--g:${A.COL[k]}">${art('t-' + k, '-8 -22 220 220')}<div><h3>${o.name}</h3>${state(k, t)}<p>${o.power}.</p>${o.note ? `<p class="dim">${o.note}</p>` : ''}</div></article>`; }).join('')}</div></section>`).join('')}
       <h2 class="mid">Where items come from</h2><ul class="items">${items}</ul>`);
@@ -145,6 +145,7 @@
       const d = q && G.BUILD[q.type];
       h = `<h2>${d ? d.name : T.name}</h2><p>${d ? (d.res ? q.wait ? 'It brings its food when the storm ends. ' : `It has given its ${d.res}. You can remove it to make room. ` : `Spreads control ${G.influenceRange(g, q.t)} tiles around it. `) : ''}${where}</p>`;
       if (mine && !(d && !d.res)) {
+        if (!q && G.disc(i, G.BUILDING_RANGE).some(j => v.own[j] < 0)) h += '<p class="dim">Any building here also adds the free land 1 tile around it.</p>';
         for (const k in G.BUILD) { const b = G.BUILD[k]; if (b.on.includes(m) && b.res && !q) h += option('b-' + k, b.name, v.used[i] ? 'Used up' : `+${G.yieldOf(g, ME, k)} ${b.res}`, { do: 'build', type: k, tile: i }, G.WORK.build, ''); }
         if (!q) {
           if (m === 'plain') {
@@ -154,7 +155,7 @@
           const fits = Object.keys(G.GROUNDS).filter(k => !/must be/.test(G.check(g, PL, { do: 'ground', type: k, tile: i }).why || ''));
           if (fits.length) h += '<h3 style="margin-top:14px">Worshipping grounds</h3>' + fits.map(k => option('b-' + k, G.GROUNDS[k].name, extra(k), { do: 'ground', type: k, tile: i }, G.WORK.ground, 'For ' + G.GROUNDS[k].gods.map(x => G.GODS[x].name).join(' or '))).join('');
         }
-      } else if (!q && !mine && own < 0) h += '<p class="dim">Place an influencer near your border to control this land.</p>';
+      } else if (!q && !mine && own < 0) h += '<p class="dim">Finish a building right next to this land to control it, or place an influencer nearby.</p>';
       if (q && q.t === ME && d && d.res) h += `<button id="rm" class="quiet" data-cmd='{"do":"remove","tile":${i}}'>Remove this building for 2 wood</button>`;
     }
     if (!q && !o && !job) {

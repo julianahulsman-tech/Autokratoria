@@ -4,7 +4,7 @@
   const RES = ['wood', 'food', 'cotton', 'gold'];
   const YEAR = 6, YEARS = 150, PLAN = 30, COUNT = 3, CAP = 25;
   const W = 44, H = 36, N = W * H;
-  const VILLAGE_RANGE = 2, INFLUENCER_RANGE = 2, VILLAGE_GAP = 6, FREE = 3; // FREE: the owner number of villages nobody has united with
+  const VILLAGE_RANGE = 2, INFLUENCER_RANGE = 2, BUILDING_RANGE = 1, VILLAGE_GAP = 6, FREE = 3; // FREE: the owner number of villages nobody has united with
   // Pops do all the work. A job needs this much work, and each pop on it does 1 a second.
   const WORK = { build: 40, influencer: 40, ground: 80, temple: 160, road: 30 }; // road: for each tile
   const POPS = { team: 8 }; // for the whole team, all match long, however many players it has
@@ -220,7 +220,8 @@
       } else if (j.done >= j.need) {
         drop(g, j); const i = j.tile;
         if (j.kind === 'take') { const from = g.path[i]; g.path[i] = j.t; if (from >= 0 && from !== j.t) say(g, `${T.name} took over a road from ${g.teams[from].name}`); }
-        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].god = null; if (g.path[i] !== j.t) g.path[i] = -1; if (j.type === 'influencer') claim(g, j.t, i, influenceRange(g, j.t)); if (BUILD[j.type] && BUILD[j.type].res) give(g, i); }
+        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].god = null; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, j.type === 'influencer' ? influenceRange(g, j.t) : BUILDING_RANGE); // free land only, never a rival's or a village's
+          if (BUILD[j.type] && BUILD[j.type].res) give(g, i); }
         if (j.kind === 'temple') {
           const was = prestigeRate(g, j.t), now = () => prestigeRate(g, j.t); g.at[i].god = j.god; if (T.firstTemple === null) T.firstTemple = year(g);
           say(g, `${T.name} built a temple to ${GODS[j.god].name} in ${g.villages[j.v].name}`); if (now() > was) say(g, `You now get ${now()} prestige a year, up from ${was}`, j.t);
@@ -293,7 +294,7 @@
     };
     const stop = (why, cost) => ({ ok: false, why, cost });
     const m = g.map[i], b = g.at[i], v = villageAt(g, i), mine = g.own[i] === t;
-    const area = () => g.own[i] < 0 ? 'You do not control this area. Place an influencer closer' : g.own[i] === FREE ? 'This land belongs to a free village. Unite with it first' : `${g.teams[g.own[i]].name} controls this area`;
+    const area = () => g.own[i] < 0 ? 'You do not control this area. Build closer to it, or place an influencer' : g.own[i] === FREE ? 'This land belongs to a free village. Unite with it first' : `${g.teams[g.own[i]].name} controls this area`;
     const room = () => { const h = nearestVillage(g, t, i), n = countIn(g, h.id); return n + 1 > CAP ? `${h.name} is full (${n}/${CAP} buildings)` : null; };
     switch (c.do) {
       case 'build': {
@@ -455,6 +456,6 @@
       teams: g.teams.map(o => o.id === t ? o : { ...o, orders: 'free', res: { wood: 0, food: hasGod(g, o.id, 'dionysus') ? o.res.food - o.res.food % 8 : 0, cotton: 0, gold: 0 } }) };
   }
 
-  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod };
+  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, BUILDING_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof self !== 'undefined' ? self : this);
