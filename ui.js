@@ -1,0 +1,339 @@
+// Draws the game and turns clicks into commands. It reads view() and check() only, as an online player would.
+{
+  const G = window.Game, A = window.Art, $ = id => document.getElementById(id);
+  let ME = 0, PL = 0, net = null; // your team, your seat, and the link to the server in an online match
+  const COLOR = ['blue', 'red', 'yellow'], SAVE = 'autokratoria-match', TEAM = ['#37c0ff', '#f0553d', '#ffc52e', '#fff3d6'], W = G.W, H = G.H;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const num = n => Math.floor(n).toLocaleString('en-US'), secs = n => n === null ? 'waiting for pops' : n >= 60 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')} left` : `${n} s left`, many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  let g = null, v = null, sel = null, still = false, acc = 0, last = 0, ended = false, saveAt = 0, px = 64, landKey = '', lastFeed = 0;
+
+  const put = (id, html) => { const e = $(id); if (e._h === html) return; const k = document.activeElement?.id; e.innerHTML = e._h = html; if (k && !document.activeElement?.id) $(k)?.focus(); };
+  const txt = (id, s) => { const e = $(id); if (e && e.textContent !== s) e.textContent = s; };
+  let tt; const toast = s => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 3200); };
+  const cost = c => `<span class="c">${Object.keys(c).map(r => `<span class="${v.res[r] < c[r] ? 'short' : ''}">${A.icon[r]}${c[r]} ${r}</span>`).join('')}</span>`;
+  // Online, the server decides. Your own screen shows the move at once, and the server's answer follows.
+  const act = c => { const r = G.command(g, PL, c); if (r.ok && net) net.cmd(c); return r; };
+  const send = c => { const r = act(c); if (!r.ok) toast(r.why); draw(); return r.ok; };
+  const store = f => { try { return f(localStorage); } catch { return null; } };
+  const water = i => G.TERRAIN[v.map[i]].water, name = t => t === G.FREE ? 'A free village' : v.teams.find(o => o.id === t).name;
+  const twice = k => k === 'stoa' && G.hasGod(g, ME, 'apollo') || k === 'agora' && G.hasGod(g, ME, 'ares') ? 1 : 0; // Apollo and Ares
+  const jobName = j => j.kind === 'road' ? (v.villages.some(o => o.tile === j.tile) ? 'Road to ' + v.villages.find(o => o.tile === j.tile).name : 'Road') : j.kind === 'take' ? 'Taking over a road' : j.kind === 'temple' ? 'Temple of ' + G.GODS[j.god].name : (G.BUILD[j.type] || G.GROUNDS[j.type]).name;
+  const part = j => j.kind === 'road' ? (j.laid + j.done / G.WORK.road) / Math.max(1, j.laid + j.tiles) : Math.min(1, j.done / j.need);
+
+  let held = null, camp = null, folk = []; // the pop on the pointer, pops waiting on a tile for a choice, and every pop you can grab on the map
+
+  // ---- map
+  function drawBoard() {
+    const sig = JSON.stringify([v.at, v.own, v.path, v.villages.map(o => [o.count, o.god]), sel, px, v.idle, v.rest, held && [held.job, held.k], camp, v.jobs.map(j => [j.id, j.pops, j.mine, Math.floor(part(j) * 24)])]);
+    const b = $('board'); if (b._s === sig) return; b._s = sig;
+    b.innerHTML = scene();
+  }
+  // Everything that stands on the land, for the match in v and g.
+  function scene() {
+    const lines = TEAM.map((c, t) => { const d = A.border(i => v.own[i] === t, W, H); return d ? `<path d="${d}" fill="${c}" fill-opacity="${t === G.FREE ? .1 : .13}"/><path d="${d}" fill="none" stroke="#12303f" stroke-opacity=".4" stroke-width="9"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${t === G.FREE ? 4 : 5.5}" ${t === G.FREE ? 'stroke-dasharray="20 13"' : ''}/>` : ''; }).join('');
+    let paths = '', top = '', lots = ''; const things = [], at = (y, html) => things.push([y, html]), big = 100 / px;
+    const use = (id, x, y, t) => `<use href="#${id}" x="${x}" y="${y}"${t === undefined ? '' : ` style="--t:${TEAM[t]}"`}/>`;
+    for (let i = 0; i < G.N; i++) {
+      const x = i % W * 100, y = Math.floor(i / W) * 100, p = v.path[i], q = v.at[i];
+      if (p >= 0 && !q) {
+        const wet = water(i), joins = j => v.path[j] === p || (v.at[j] && v.at[j].t === p) || v.villages.some(o => o.tile === j && o.t === p);
+        // Roads wander: each tile has its own middle point, and neighbours agree on where they meet.
+        const wob = (n, a) => (Math.sin(n * 12.9898 + a * 78.233) * 43758.5453 % 1) * (wet ? 4 : 13), mx = x + 50 + wob(i, 1), my = y + 50 + wob(i, 2); let d = `M${mx.toFixed(1)} ${my.toFixed(1)}h.1`;
+        const to = (ok, j, ex, ey, side) => { if (!ok || !joins(j)) return; const w = wob(Math.min(i, j), side), tx = x + ex + (side === 3 ? 0 : w), ty = y + ey + (side === 3 ? w : 0), home = v.path[j] !== p; d += `M${mx.toFixed(1)} ${my.toFixed(1)}Q${(side === 3 ? (mx + tx) / 2 : tx).toFixed(1)} ${(side === 3 ? ty : (my + ty) / 2).toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`; if (home) d += `L${x + 50 + (ex - 50) * 1.5} ${y + 50 + (ey - 50) * 1.5}`; };
+        to(x, i - 1, 0, 50, 3); to(x / 100 < W - 1, i + 1, 100, 50, 3); to(y, i - W, 50, 0, 4); to(y / 100 < H - 1, i + W, 50, 100, 4);
+        paths += `<path d="${d}" stroke="${wet ? A.INK : '#4b5a35'}" stroke-width="${wet ? 34 : 21}"/>`; top += `<path d="${d}" stroke="${wet ? '#a9613a' : '#ecd3a0'}" stroke-width="${wet ? 25 : 15}"/>${wet ? `<path d="${d}" stroke="#6f3529" stroke-width="25" stroke-dasharray="3 14" stroke-linecap="butt"/>` : ''}<path d="${d}" stroke="${TEAM[p]}" stroke-width="5" stroke-dasharray=".1 15"/>`;
+      }
+      if (q) {
+        if (v.map[i] !== 'plain') lots += water(i) ? `<ellipse cx="${x + 50}" cy="${y + 62}" rx="50" ry="36" fill="#5cc4f4" opacity=".55"/>` : `<path transform="translate(${x} ${y})" d="M6 30Q18 2 50 6Q88 0 96 32Q104 66 88 92Q50 106 12 94Q-4 62 6 30" fill="#74c56d"/>`;
+        if (q.god) at(y + 60, `<g transform="translate(${x - 28} ${y - 62}) scale(.78)"><use href="#t-${q.god}"/></g>`); else at(y, use(`b-${q.type}-art`, x, y, q.t));
+        if (g && q.t === ME && G.GROUNDS[q.type] && !G.GROUNDS[q.type].gods.some(k => G.hasGod(g, ME, k))) at(y + 90, use('a-warn', x + 84, y + 84));
+      }
+    }
+    folk = []; const pop = (x, y, t, src) => { if (g && src) folk.push({ x, y: y - 4, ...src }); return `<use href="#a-pawn" transform="translate(${x} ${y}) scale(1.3)" style="--t:${g && t === ME && !src ? `color-mix(in srgb,${TEAM[t]} 45%,#fff)` : TEAM[t]}"/>`; }; // your teammates' pops are paler, and only yours can be grabbed
+    if (g) { // idle pops stand in front of your villages, and pops waiting for a choice stand on their tile
+      const mine = v.villages.filter(o => o.t === ME), wait = camp ? camp.n : 0;
+      for (let k = 0; k < v.idle - wait + v.rest; k++) { if (held && held.k === k) continue; const own = k < v.idle - wait; const o = mine[k % mine.length], s = Math.floor(k / mine.length); at(1e6, pop(o.tile % W * 100 + (Math.floor(s / 4) % 2 ? 20 : 5) + (s % 4) * 31, Math.floor(o.tile / W) * 100 + 110 + Math.floor(s / 4) * 30, ME, own && { k })); }
+      for (let n = 0; n < Math.min(6, wait); n++) at(1e6, pop(camp.tile % W * 100 + 18 + (n % 3) * 32, Math.floor(camp.tile / W) * 100 + 60 + Math.floor(n / 3) * 28, ME, { camp: true }));
+    }
+    v.jobs.forEach(j => {
+      const crew = (x, y) => Array.from({ length: Math.min(8, j.pops - (held && held.job === j.id ? 1 : 0)) }, (_, n) => pop(x + 18 + (n % 4) * 25, y + 72 + Math.floor(n / 4) * 26, j.t, g && j.t === ME && n < j.mine - (held && held.job === j.id ? 1 : 0) && { job: j.id })).join('');
+      if (j.kind === 'road') {
+        const w = G.roadLeft(g, j.t, j.tile) || []; if (!w.length) return; const mid = i => `${i % W * 100 + 50} ${Math.floor(i / W) * 100 + 50}`, d = 'M' + w.concat(v.villages.some(o => o.tile === j.tile) ? j.tile : []).map(mid).join('L');
+        top += `<path d="${d}" stroke="${A.INK}" stroke-width="15" stroke-dasharray=".1 27"/><path d="${d}" stroke="${TEAM[j.t]}" stroke-width="9" stroke-dasharray=".1 27"/>`; at(1e6, crew(w[0] % W * 100, Math.floor(w[0] / W) * 100)); return;
+      }
+      const x = j.tile % W * 100, y = Math.floor(j.tile / W) * 100;
+      if (j.kind !== 'temple' && j.kind !== 'take') { if (v.map[j.tile] !== 'plain' && !water(j.tile)) lots += `<path transform="translate(${x} ${y})" d="M6 30Q18 2 50 6Q88 0 96 32Q104 66 88 92Q50 106 12 94Q-4 62 6 30" fill="#74c56d"/>`; at(y, use('a-site', x, y)); }
+      at(1e6, `${crew(x, y)}<path d="M${x + 6} ${y + 2}h88v17h-88z" fill="#f6ecd8" stroke="${A.INK}" stroke-width="5" stroke-linejoin="round"/><path d="M${x + 9} ${y + 5}h${82 * part(j)}v11h-${82 * part(j)}z" fill="${TEAM[j.t]}"/>`);
+    });
+    let tags = '';
+    v.villages.forEach(o => {
+      const x = o.tile % W * 100, y = Math.floor(o.tile / W) * 100, count = o.t === G.FREE ? '' : ` ${o.count}/${G.CAP}`, w = (o.name + count).length * 12.5 + 50;
+      at(y + 1, use('a-village', x - 6, y - 4, o.t));
+      // The name goes above its village, or below it when a temple stands behind it.
+      const size = Math.max(1, .6 * big), behind = [W - 1, W, W + 1, 2 * W].some(n => v.at[o.tile - n]?.god);
+      tags += `<g transform="translate(${x + 50} ${behind ? y + 158 + 20 * size : y - 22}) scale(${size})"><path d="M${-w / 2} -20H${w / 2}L${w / 2 + 11} -2L${w / 2} 16H${-w / 2}z" fill="#f6ecd8" stroke="${A.INK}" stroke-width="4.5" stroke-linejoin="round"/><path d="M${-w / 2 + 2} -18h20v32l-10-8l-10 8z" fill="${TEAM[o.t]}" stroke="${A.INK}" stroke-width="2.500"/><text class="tag" x="13" y="6" fill="${A.INK}">${esc(o.name)}<tspan fill="#8a4f63">${count}</tspan></text></g>`;
+    });
+    const hex = 'M26 0H74L100 26V74L74 100H26L0 74V26z', pos = i => `translate(${i % W * 100} ${Math.floor(i / W) * 100})`;
+    const s = sel === null ? '' : `<g transform="${pos(sel)}"><path d="${hex}" fill="#fff" fill-opacity=".1" stroke="${A.INK}" stroke-width="13"/><path d="${hex}" fill="none" stroke="#fff8e6" stroke-width="7"/></g>`;
+    const reach = g && sel !== null && v.at[sel]?.type === 'influencer' && v.at[sel].t === ME ? G.disc(sel, G.influenceRange(g, ME)).map(j => `<path d="M${j % W * 100} ${Math.floor(j / W) * 100}h100v100h-100z"/>`).join('') : '';
+    things.sort((a, b) => a[0] - b[0]);
+    return `${lots}<g fill="none" stroke-linecap="round">${paths}${top}</g>${lines}<g fill="#fff" opacity=".28">${reach}</g>${things.map(o => o[1]).join('')}${s}${tags}`;
+  }
+  // The part of the map that the panels leave free.
+  const free = () => { const s = $('scroll'), a = document.querySelector('aside'), shut = $('game').classList.contains('shut'), wide = innerWidth > 860; return { x: (s.clientWidth - (wide && !shut ? a.offsetWidth + 16 : 0)) / 2, y: (s.clientHeight - (!wide && !shut ? a.offsetHeight : 0)) / 2 + (wide ? 0 : 50) }; };
+  function setZoom(n, at) {
+    const s = $('scroll'), m = $('map'), f = free(), cx = at !== undefined ? (at % W + .5) / W : (s.scrollLeft + f.x - m.offsetLeft) / (px * W), cy = at !== undefined ? (Math.floor(at / W) + .5) / H : (s.scrollTop + f.y - m.offsetTop) / (px * H);
+    px = Math.max(20, Math.min(110, n)); m.style.width = px * W + 'px';
+    if (g) drawBoard(); s.scrollLeft = m.offsetLeft + cx * px * W - f.x; s.scrollTop = m.offsetTop + cy * px * H - f.y;
+  }
+  const goTo = i => setZoom(px, i), home = () => v.villages.find(o => o.t === ME).tile;
+
+  // ---- the temple guide: which ground each god needs, and what the temple does
+  const bold = c => Object.keys(c).map(r => `<span>${A.icon[r]}${c[r]} ${r}</span>`).join('');
+  function drawGuide() {
+    if (!$('guide').open) return;
+    const live = g && v, art = (id, box = '-8 -14 120 120') => `<svg viewBox="${box}" aria-hidden="true"><use href="#${id}" style="--t:${TEAM[ME]}"/></svg>`;
+    const spot = k => live && v.at.some(b => b && b.t === ME && b.type === k && !b.god && !v.villages[b.v].god);
+    const state = (k, t) => !live ? '' : G.hasGod(g, ME, k) ? '<em class="have">Your team has it</em>' : v.jobs.some(j => j.t === ME && j.god === k) ? '<em class="now">Being built</em>' : spot(t) ? '<em class="now">You can build it now</em>' : '';
+    const items = G.RES.map(res => `<li>${A.icon[res]}<b>${res[0].toUpperCase() + res.slice(1)}</b><div>${Object.entries(G.BUILD).filter(([, b]) => b.res === res).map(([k, b]) => `<span>${art(`b-${k}-art`)}${b.name}<small>on ${b.on.map(t => G.TERRAIN[t].name.toLowerCase()).join(' or ')}</small></span>`).join('')}</div></li>`).join('');
+    put('gbody', `<ol class="how"><li>${art('b-sawmill-art')}<b>1. Get items</b>Each resource building gives its item once.</li><li>${art('b-stoa-art')}<b>2. Build a ground</b>Pay its items. A village can hold several.</li><li>${art('t-zeus', '-8 -22 220 220')}<b>3. Add the temple</b>Click the ground and choose a god. It is free.</li><li>${A.icon.flame}<b>4. Earn prestige</b>Every ground of that kind gives 1 a year.</li></ol>
+      <p class="tip">A ground makes nothing until your team has a temple of its kind. One temple is enough for all your grounds of that kind. Each village can hold 1 temple, and your team can build each god only once.</p>
+      ${Object.entries(G.GROUNDS).map(([t, d]) => `<section><div class="need">${art(`b-${t}-art`)}<h3>${d.name}</h3><p>Build on ${d.where}</p><p class="c">${bold(d.cost)}</p></div><div class="pair">${d.gods.map(k => { const o = G.GODS[k]; return `<article style="--g:${A.COL[k]}">${art('t-' + k, '-8 -22 220 220')}<div><h3>${o.name}</h3>${state(k, t)}<p>${o.power}.</p>${o.note ? `<p class="dim">${o.note}</p>` : ''}</div></article>`; }).join('')}</div></section>`).join('')}
+      <h2 class="mid">Where items come from</h2><ul class="items">${items}</ul>`);
+  }
+
+  // ---- the panel for one tile
+  const face = k => `<svg class="face" viewBox="-8 -22 220 220" aria-hidden="true"><use href="#t-${k}"/></svg>`;
+  function option(id, label, gain, c, need, note, main) {
+    const r = G.check(g, PL, c), n = Math.max(1, Math.min(3, v.idle || v.pops));
+    return `<button id="${id}" class="act ${r.ok && main !== false ? 'go' : ''}" data-cmd='${JSON.stringify(c)}' aria-disabled="${!r.ok}"><b>${label}</b><small>${gain}</small>${r.cost && Object.keys(r.cost).length ? cost(r.cost) : ''}<small class="c">${need ? `${Math.ceil(need / n / G.speedOf(g, ME))} s with ${n} pops` : ''}${note ? `${need ? '. ' : ''}${note}` : ''}</small>${r.ok ? '' : `<span class="why">${esc(r.why)}</span>`}</button>`;
+  }
+  const stepper = (j, k) => `<div class="step"><button id="${k}m${j.id}" data-pops="${j.id}" data-d="-1" aria-label="One pop less" ${j.mine ? '' : 'disabled'}>−</button><b>${many(j.pops, 'pop')}${j.mine < j.pops ? `, ${j.mine} yours` : ''}</b><button id="${k}n${j.id}" data-pops="${j.id}" data-d="1" aria-label="One pop more" ${v.idle ? '' : 'disabled'}>+</button><button id="${k}a${j.id}" data-pops="${j.id}" data-d="99" ${v.idle ? '' : 'disabled'}>All idle</button>${j.by === PL || g.players[j.by].bot ? `<button id="${k}x${j.id}" class="quiet" data-cmd='{"do":"cancel","job":${j.id}}'>Cancel</button>` : ''}</div>`;
+  const meter = (j, k) => `<div class="jobbar"><i id="${k}b${j.id}" style="background:${TEAM[j.t]}"></i></div>`;
+  const live = k => v.jobs.forEach(j => { const e = $(k + 'b' + j.id); if (e) e.style.width = 100 * part(j) + '%'; txt(k + 't' + j.id, secs(j.left)); });
+  function drawSel() {
+    if (sel === null) return put('sel', v.phase === 'plan' ? `<h2>${v.players.filter(p => p.team === ME).length > 1 ? 'Plan together' : 'Make your plan'}</h2><p>Your land is outlined in <b>${COLOR[ME]}</b>. Villages with a dashed border are free. Which one will you race to first?</p><p class="dim">Scroll or drag to look around the map. Each match, teams start in different corners.</p>` : `<h2>Your team</h2><p>Drag a pop onto a tile in your area to build there, or onto a free village to start a road to it.</p><p class="dim">Grab one on the map or from the idle pops ribbon. Drop more pops on a job to finish it faster, or click a tile to see all its options.</p>`);
+    const i = sel, m = v.map[i], q = v.at[i], o = v.villages.find(o => o.tile === i), own = v.own[i], p = v.path[i], mine = own === ME, T = G.TERRAIN[m];
+    let h = '';
+    const where = own < 0 ? 'Nobody controls this area yet.' : mine ? `Your area, part of ${esc(G.nearestVillage(g, ME, i).name)}.` : `${esc(name(own))} controls this area.`;
+    const job = v.jobs.find(j => j.tile === i && j.kind !== 'road');
+    if (o && o.t === G.FREE) {
+      const c = { do: 'road', tile: i }, r = G.roadLeft(g, ME, i), races = v.jobs.filter(j => j.kind === 'road' && j.tile === i), my = races.find(j => j.t === ME);
+      h = `<h2>${esc(o.name)}</h2><p>A free village. The first team whose road reaches it unites with it and gets its land.</p>`;
+      races.forEach(j => { h += `<div class="race"><b>${j.t === ME ? 'Your road' : esc(name(j.t)) + "'s road"}</b><span id="st${j.id}"></span>${meter(j, 's')}</div>`; if (j === my) h += stepper(j, 's'); });
+      if (!my) h += option('b-road', 'Build a road here', r ? many(r.length, 'tile') : '', c, r ? r.length * G.WORK.road : 0, 'It takes the shortest way');
+    } else if (o) {
+      h = `<h2>${esc(o.name)}</h2><p>${o.t === ME ? 'Your village' : 'United with ' + esc(name(o.t))}. <b>${o.count}/${G.CAP}</b> buildings.</p><p>${o.god ? `It has a temple to ${G.GODS[o.god].name}.` : 'It has no temple yet.'} A village can have 1 temple.</p>`;
+    } else if (job) {
+      h = `<h2>${esc(jobName(job))}</h2><p>${job.t === ME ? (v.players.filter(p => p.team === ME).length > 1 ? 'Your team is' : 'Your pops are') + ' building this.' : esc(name(job.t)) + ' is building this.'} <b id="st${job.id}"></b></p>${meter(job, 's')}`; if (job.t === ME) h += stepper(job, 's');
+    } else if (q && G.GROUNDS[q.type]) {
+      const d = G.GROUNDS[q.type];
+      if (q.god) { const k = G.GODS[q.god]; h = `<h2>Temple of ${k.name}</h2>${face(q.god)}<p>${k.power}.</p>${k.note ? `<p class="dim">${k.note}</p>` : ''}<p>${where}</p>`; }
+      else { h = `<h2>${d.name}</h2><p>${q.t === ME ? `${d.gods.some(k => G.hasGod(g, ME, k)) ? `Gives ${1 + twice(q.type)} prestige a year.` : `Makes nothing yet. Your team needs a temple to ${d.gods.map(k => G.GODS[k].name).join(' or ')} first.`} ${v.villages[q.v].god ? esc(v.villages[q.v].name) + ' already has its 1 temple.' : 'Choose a god to build a temple here. The choice is final.'}` : where}</p>`; if (q.t === ME && !v.villages[q.v].god) for (const k of d.gods) h += option('g-' + k, face(k) + G.GODS[k].name, 'Free', { do: 'temple', tile: i, god: k }, G.WORK.temple, G.GODS[k].power + '. ' + (G.GODS[k].note || '')); }
+    } else {
+      const d = q && G.BUILD[q.type];
+      h = `<h2>${d ? d.name : T.name}</h2><p>${d ? (d.res ? q.wait ? 'It brings its food when the storm ends. ' : `It has given its ${d.res}. You can remove it to make room. ` : `Spreads control ${G.influenceRange(g, q.t)} tiles around it. `) : ''}${where}</p>`;
+      if (mine && !(d && !d.res)) {
+        for (const k in G.BUILD) { const b = G.BUILD[k]; if (b.on.includes(m) && b.res && !q) h += option('b-' + k, b.name, v.used[i] ? 'Used up' : `+${G.yieldOf(g, ME, k)} ${b.res}`, { do: 'build', type: k, tile: i }, G.WORK.build, ''); }
+        if (!q) {
+          if (m === 'plain') {
+            h += option('b-inf', 'Influencer', 'More area', { do: 'build', type: 'influencer', tile: i }, G.WORK.influencer, `Takes control of free land up to ${G.influenceRange(g, ME)} tiles away`);
+          }
+          const at = G.nearestVillage(g, ME, i), extra = k => G.GROUNDS[k].gods.some(x => G.hasGod(g, ME, x)) ? `+${1 + twice(k)} prestige a year` : 'Needs its temple';
+          const fits = Object.keys(G.GROUNDS).filter(k => !/must be/.test(G.check(g, PL, { do: 'ground', type: k, tile: i }).why || ''));
+          if (fits.length) h += '<h3 style="margin-top:14px">Worshipping grounds</h3>' + fits.map(k => option('b-' + k, G.GROUNDS[k].name, extra(k), { do: 'ground', type: k, tile: i }, G.WORK.ground, 'For ' + G.GROUNDS[k].gods.map(x => G.GODS[x].name).join(' or '))).join('');
+        }
+      } else if (!q && !mine && own < 0) h += '<p class="dim">Place an influencer near your border to control this land.</p>';
+      if (q && q.t === ME && d && d.res) h += `<button id="rm" class="quiet" data-cmd='{"do":"remove","tile":${i}}'>Remove this building for 2 wood</button>`;
+    }
+    if (!q && !o && !job) {
+      if (p >= 0 && p !== ME) h += option('b-take', `Take over ${esc(name(p))}'s road`, '', { do: 'take', tile: i }, G.WORK.road, '', mine);
+      else if (p === ME) h += '<p>Your road runs here.</p>';
+      else { const r = v.jobs.some(j => j.t === ME && j.kind === 'road' && j.tile === i) ? null : G.roadLeft(g, ME, i); if (r) h += option('b-road', 'Build a road to here', many(r.length, 'tile'), { do: 'road', tile: i }, r.length * G.WORK.road, '', false); }
+    }
+    put('sel', h); live('s');
+  }
+  function drawSide() {
+    const mine = v.villages.filter(o => o.t === ME), jobs = v.jobs.filter(j => j.t === ME), me = v.teams.find(o => o.id === ME);
+    put('work', `<h2>Your pops: ${v.idle} idle of ${v.pops}</h2>${jobs.length ? jobs.map(j => `<div class="job" data-job="${j.id}"><button id="wg${j.id}" class="quiet" data-go="${j.tile}">${esc(jobName(j))}</button><span id="wt${j.id}"></span>${meter(j, 'w')}${stepper(j, 'w')}</div>`).join('') : '<p class="dim">Nobody is working. Drag a pop onto the map to start something.</p>'}`); live('w');
+    const near = v.villages.filter(o => o.t === G.FREE).map(o => [Math.min(...mine.map(m => G.dist(m.tile, o.tile))), o]).sort((a, b) => a[0] - b[0]).slice(0, 3);
+    const bare = mine.filter(o => !o.god).length;
+    put('cities', `<h2>${many(mine.length, 'village')}, ${many(G.templesOf(g, ME).length, 'temple')}, ${many(G.groundsOf(g, ME).length, 'ground')}</h2><p>You get <b>${me.rate} prestige a year</b>.</p>${mine.map(o => `<button id="c${o.id}" class="city" data-go="${o.tile}"><b>${o.god ? face(o.god) : ''}${esc(o.name)}</b><em>${o.count}/${G.CAP}</em><small>${o.god ? 'Temple of ' + G.GODS[o.god].name : 'No temple yet'}</small></button>`).join('')}${bare ? '<p class="dim">To build a temple, place a worshipping ground first: a pier on water, a port on the coast, or a metalworks, forge, stoa or agora on open land.</p>' : ''}${near.length ? '<h3 style="margin-top:12px">Nearest free villages</h3>' + near.map(([, o]) => `<button id="f${o.id}" class="city" data-go="${o.tile}"><b>${esc(o.name)}</b><small>Click to race for it</small></button>`).join('') : ''}`);
+    const crew = v.players.filter(p => p.team === ME), alone = crew.length === 1, mates = crew.filter(p => p.bot).map(p => p.name), pals = crew.filter(p => !p.bot && p.id !== PL).map(p => p.name), o = v.orders;
+    $('team').hidden = alone; put('team', `<h2>${esc([...pals, ...mates].join(' and '))}</h2>${pals.length ? `<p>You share villages and items with ${esc(pals.join(' and '))}.</p>` : ''}<p>The team has 8 pops: ${v.players.filter(p => p.team === ME && p.pops).map(p => `${p.id === PL ? 'you' : esc(p.name)} ${p.pops}`).join(', ')}.</p>${!mates.length ? '' : `<p>${pals.length ? `<b>${esc(mates.join(' and '))}:</b> ` : ''}${{ free: 'They start buildings with their own pops, and help on your jobs.', help: 'They start nothing new. Their pops join jobs already under way.', stop: 'They lend you all their pops.' }[o]}</p><div class="seg" role="group" aria-label="Orders for your bots">${[['free', 'Build'], ['help', 'Help me'], ['stop', 'Lend me']].map(([k, n]) => `<button id="o-${k}" data-cmd='{"do":"orders","to":"${k}"}' aria-pressed="${o === k}">${n}</button>`).join('')}</div>`}`);
+    put('feed', v.feed.slice().reverse().map(f => `<li><b>${f.year}</b><span>${esc(f.text)}</span></li>`).join(''));
+  }
+  function drawTop() {
+    txt('year', many(G.YEARS - Math.floor(v.year), 'year') + ' remaining');
+    const s = G.YEARS * G.YEAR - v.sec; txt('age', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`);
+    $('fill').style.width = 100 * v.year / G.YEARS + '%';
+    if (!$('res').children.length) { $('res').innerHTML = G.RES.map(r => `<div class="r">${A.icon[r]}<div><b id="n-${r}"></b><small>${r}</small></div></div>`).join(''); $('popbox').innerHTML = `<i><svg viewBox="-14 -24 28 40" aria-hidden="true"><use href="#a-pawn" style="--t:var(--me)"/></svg></i><span>Idle</span><b id="n-pops"></b>`; }
+    G.RES.forEach(r => txt('n-' + r, num(v.res[r]))); txt('n-pops', v.idle - (held && held.k !== undefined ? 1 : 0) - (camp ? camp.n : 0) + '/' + v.pops); $('popbox').classList.toggle('alert', v.idle > 0 && v.phase === 'play');
+    put('rank', v.teams.map(t => `<button id="rk${t.id}" ${t.id === ME ? 'class="me"' : ''} data-go="${v.villages.find(o => o.t === t.id).tile}">${A.banner(TEAM[t.id])}<span>${esc(t.name)}</span>${A.icon.flame}<em>${num(t.prestige)}</em><small>+${t.rate}</small></button>`).join(''));
+    put('sky', v.events.map(e => `<span class="${e.good ? 'good' : 'bad'}">${e.name}: ${e.text.toLowerCase()}</span>`).join(''));
+    if (v.phase === 'plan') { put('plan', `<div><h2>Planning: <span id="pl"></span></h2><p>Building is locked. ${net ? `The match starts early when everyone is ready: ${v.players.filter(p => p.ready).length} of ${v.players.length}.` : 'The bots are ready, so the match starts as soon as you are.'}</p><button id="ready" class="go" data-cmd='{"do":"ready","on":true}' ${v.players[PL].ready ? 'disabled' : ''}>${v.players[PL].ready ? 'You are ready' : 'Ready'}</button></div>`); txt('pl', v.left + ' seconds'); } else put('plan', '');
+    put('over', v.phase === 'count' ? `<div><p>Starting in</p><div class="n">${v.left}</div></div>` : '');
+  }
+  function draw() {
+    if (!g) return; v = G.view(g, ME, PL);
+    const key = v.map.join(); if (key !== landKey) { landKey = key; A.paint($('land'), v.map, W, H); }
+    if (camp) { camp.n = Math.min(camp.n, v.idle); if (camp.n < 1 || !acts(camp.tile).some(a => a.ok)) camp = null; }
+    drawTop(); drawMenu(); drawBoard(); drawSel(); drawSide(); drawGuide();
+    const f = v.feed.filter(f => f.n > lastFeed && f.team === ME).pop(); if (v.feed.length) lastFeed = v.feed[v.feed.length - 1].n; if (f) toast(f.text);
+    if (v.phase === 'end' && !ended) finish();
+  }
+
+  const dlg = $('dlg'), open = h => { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); };
+  function finish() {
+    ended = true; if (!net) store(s => s.removeItem(SAVE)); const w = v.teams[0], top = Math.max(1, w.prestige), me = v.teams.findIndex(t => t.id === ME) + 1;
+    const gods = t => { const n = {}; G.templesOf(g, t).forEach(b => n[b.god] = (n[b.god] || 0) + 1); return [many(G.groundsOf(g, t).length, 'worshipping ground'), Object.keys(n).map(k => G.GODS[k].name).join(', ') || 'no temples'].join(', '); };
+    open(`${A.rays()}<div class="vic"><h2 id="dlgt">${w.id === ME ? 'Victory' : 'The match is over'}</h2><div class="card"><p>After 150 years, the gods favour</p><strong>${esc(w.name)}</strong>${A.banner(TEAM[w.id])}<p>${w.id === ME ? 'above every other city!' : `Your team finished number ${me} of ${v.teams.length}.`}</p><div class="final">${v.teams.map(t => `<div><b>${esc(t.name)}</b><em>${A.icon.flame}${num(t.prestige)}</em><u><i style="width:${100 * t.prestige / top}%;background:${TEAM[t.id]}"></i></u><span class="dim">${many(t.villages, 'village')}, ${gods(t.id)}</span></div>`).join('')}</div><div class="row">${net ? net.endButton() : '<button id="again" class="go" data-again="1">Play again</button>'}<button id="shut" data-shut="1">Look at the map</button></div></div>${A.scroll()}${A.scroll()}${A.scroll()}${A.scroll()}</div>`);
+  }
+
+  // ---- input
+  // ---- dragging pops
+  // Everything your pops could start on a tile.
+  function acts(i) {
+    const m = v.map[i], q = v.at[i], o = v.villages.find(o => o.tile === i), p = v.path[i], mine = v.own[i] === ME, list = [];
+    const add = (name, gain, cmd, art) => { const r = G.check(g, PL, cmd); list.push({ name, gain, cmd, art, ok: r.ok, why: r.why, cost: r.cost }); };
+    const road = () => { const r = G.roadLeft(g, ME, i); if (r && r.length) add('Road', many(r.length, 'tile'), { do: 'road', tile: i }); };
+    if (o) { if (o.t === G.FREE) road(); return list; }
+    if (q) { if (q.t === ME && G.GROUNDS[q.type] && !q.god && !v.villages[q.v].god) for (const k of G.GROUNDS[q.type].gods) add(G.GODS[k].name, G.GODS[k].power, { do: 'temple', tile: i, god: k }, 't-' + k); return list; }
+    if (mine) {
+      for (const k in G.BUILD) { const b = G.BUILD[k]; if (b.on.includes(m)) add(b.name, b.res ? `+${G.yieldOf(g, ME, k)} ${b.res}` : 'More area', { do: 'build', type: k, tile: i }, `b-${k}-art`); }
+      for (const k in G.GROUNDS) { const c = { do: 'ground', type: k, tile: i }; if (!/must be/.test(G.check(g, PL, c).why || '')) add(G.GROUNDS[k].name, 'Worshipping ground', c, `b-${k}-art`); }
+      if (p >= 0 && p !== ME) add('Take over road', '', { do: 'take', tile: i });
+    }
+    if (p < 0) road();
+    return list.sort((a, b) => b.ok - a.ok);
+  }
+  const jobOn = i => v.jobs.find(j => j.t === ME && (j.tile === i || (j.kind === 'road' && (G.roadLeft(g, ME, j.tile) || []).includes(i))));
+  // What letting go at a point would do: some words for the pointer, and the action.
+  function target(x, y) {
+    const el = document.elementFromPoint(x, y); if (!el) return {};
+    const row = el.closest('[data-job]'), btn = el.closest('[data-cmd]'), join = j => j.id === held.job ? {} : { text: 'Help: ' + jobName(j), run: () => { const n = v.jobs.find(o => o.id === j.id)?.mine; if (n !== undefined) send({ do: 'pops', job: j.id, n: n + 1 }); } };
+    if (row) { const j = v.jobs.find(j => j.id === +row.dataset.job); return j ? join(j) : {}; }
+    if (btn) { const c = JSON.parse(btn.dataset.cmd); return /^(build|ground|temple|road|take)$/.test(c.do) ? { text: 'Start this', run: () => { if (send({ ...c, pops: 1 + (camp && btn.closest('#menu') ? camp.n : 0) })) { camp = null; draw(); } } } : {}; }
+    if (el.closest('#menu') && camp) return { text: 'Wait here too', run: () => { camp.n++; draw(); } };
+    if (el.closest('#popbox')) return { text: 'Rest', run: () => {} };
+    if (!el.closest('#map')) return {};
+    const i = tileAt(x, y); if (i < 0) return {};
+    const o = v.villages.find(o => o.tile === i), j = jobOn(i); if (o && o.t === ME && held.job) return { tile: i, text: 'Rest', run: () => {} };
+    if (j) return { tile: i, ...join(j) };
+    const a = acts(i), ok = a.filter(a => a.ok); if (!ok.length) return { tile: i, bad: true, text: a[0]?.why || (o && o.t === ME || v.at[i] ? '' : 'Nothing to do here') };
+    if (o) return { tile: i, text: 'Road to ' + o.name, run: () => send({ ...ok[0].cmd, pops: 1 }) };
+    return { tile: i, text: camp && camp.tile === i ? 'Wait here too' : v.at[i] ? 'Choose a temple' : 'Choose what to build', run: () => { camp = camp && camp.tile === i ? { tile: i, n: camp.n + 1 } : { tile: i, n: 1 }; draw(); } };
+  }
+  const tileAt = (cx, cy) => { const r = $('map').getBoundingClientRect(), x = Math.floor((cx - r.left) / r.width * W), y = Math.floor((cy - r.top) / r.height * H); return x >= 0 && y >= 0 && x < W && y < H ? y * W + x : -1; };
+  function popAt(cx, cy, touch) {
+    const r = $('map').getBoundingClientRect(), x = (cx - r.left) / px * 100, y = (cy - r.top) / px * 100; let best = null, d = Math.max(touch ? 22 : 12, px * .2) / px * 100;
+    for (const f of folk) { const q = Math.hypot(f.x - x, f.y - y); if (q <= d) { d = q; best = f; } } return best;
+  }
+  function drawMenu() {
+    $('menu').hidden = !camp; if (!camp) return;
+    put('menu', `<h2><span>${many(camp.n, 'pop')} ready</span><button id="mx" data-leave="1" aria-label="Send the pops back">×</button></h2><div>${acts(camp.tile).map((a, k) => `<button id="mb${k}" data-cmd='${JSON.stringify({ ...a.cmd, pops: camp.n })}' aria-disabled="${!a.ok}"><svg viewBox="${a.art && a.art[0] === 't' ? '-8 -22 220 220' : '-8 -14 120 120'}" aria-hidden="true">${a.art ? `<use href="#${a.art}" style="--t:${TEAM[ME]}"/>` : `<path d="M-2 78L40 50L62 62L106 22" fill="none" stroke="${A.INK}" stroke-width="32"/><path d="M-2 78L40 50L62 62L106 22" fill="none" stroke="#dcc08a" stroke-width="22"/>`}</svg><b>${a.name}</b>${a.cost && Object.keys(a.cost).length ? cost(a.cost) : ''}<small>${a.ok ? a.gain : esc(a.why)}</small></button>`).join('')}</div>`);
+    place();
+  }
+  function place() { // beside its tile, and always inside the screen
+    if (!camp || $('menu').hidden) return; const m = $('menu'), r = $('map').getBoundingClientRect(), x = r.left + (camp.tile % W) * px, y = r.top + Math.floor(camp.tile / W) * px, w = m.offsetWidth, h = m.offsetHeight, lim = (a, b) => Math.max(8, Math.min(a, b));
+    let left = x + px + 12, top = lim(y - 30, innerHeight - h - 8); if (left + w > innerWidth - 8) left = x - w - 12; if (left < 8) { left = lim(x + px / 2 - w / 2, innerWidth - w - 8); top = y + px + 10 + h < innerHeight ? y + px + 10 : lim(y - h - 14, innerHeight - h - 8); }
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+  }
+  {
+    const game = $('game'), ghost = $('ghost'), aim = $('aim'); let key = '', dropped = 0;
+    ghost.innerHTML = `<svg viewBox="-16 -26 32 44"><use href="#a-pawn" style="--t:var(--me)"/></svg><span></span>`;
+    const show = (x, y) => {
+      ghost.style.transform = `translate(${x}px,${y}px)`; const k = document.elementFromPoint(x, y)?.closest('button,[data-job],#popbox,#menu')?.id + ',' + tileAt(x, y) + ',' + v.sec; if (k === key) return; key = k;
+      const t = held.far ? target(x, y) : {}, s = ghost.lastChild; s.textContent = t.text || ''; s.className = t.bad ? 'bad' : ''; ghost.classList.toggle('flip', x > innerWidth - 220);
+      aim.hidden = t.tile === undefined; if (!aim.hidden) { aim.className = t.bad ? 'bad' : ''; aim.style.left = t.tile % W * 100 / W + '%'; aim.style.top = Math.floor(t.tile / W) * 100 / H + '%'; }
+    };
+    const end = () => { held = null; key = ''; ghost.hidden = aim.hidden = true; document.body.classList.remove('holding'); };
+    const grab = e => {
+      if (!g || held || v.phase === 'end' || e.button) return; let src = null; const free = v.idle - (camp ? camp.n : 0);
+      if (e.target.closest('#popbox')) { if (free > 0) src = { k: Math.floor(Math.random() * free) }; else return toast('All your pops are busy. Drag one off a job instead.'); }
+      else if (e.target.closest('#map')) src = popAt(e.clientX, e.clientY, e.pointerType === 'touch');
+      if (!src) return; e.stopPropagation(); held = { k: src.k, job: src.job, camp: src.camp, id: e.pointerId, x: e.clientX, y: e.clientY, far: false, map: !!e.target.closest('#map') };
+      if (src.camp) { camp.n--; held.k = -1; } game.setPointerCapture(e.pointerId); document.body.classList.add('holding'); ghost.hidden = false; show(e.clientX, e.clientY); drawBoard(); drawTop();
+    };
+    game.addEventListener('pointerdown', grab, true);
+    game.addEventListener('touchstart', e => { if (held && e.cancelable) e.preventDefault(); }, { passive: false, capture: true }); // the map must not scroll under a held pop
+    game.addEventListener('pointermove', e => {
+      if (!held) { if (g && e.pointerType === 'mouse' && !e.buttons) $('scroll').style.cursor = e.target.closest('#map') && popAt(e.clientX, e.clientY) ? 'grab' : ''; return; }
+      if (e.pointerId !== held.id) return; if (!held.far && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 6) { held.far = true; key = ''; } show(e.clientX, e.clientY);
+    });
+    const back = h => { if (h.camp && camp) camp.n++; };
+    game.addEventListener('pointerup', e => {
+      if (!held || e.pointerId !== held.id) return; const h = held, t = h.far ? target(e.clientX, e.clientY) : {}; dropped = performance.now(); end();
+      if (!h.far) { back(h); if (h.map) pickTile(tileAt(h.x, h.y)); else { toast('Hold a pop and drag it onto the map'); draw(); } return; }
+      if (!t.run) { back(h); if (t.bad && t.text) toast(t.text); draw(); return; }
+      if (h.job) { const j = v.jobs.find(j => j.id === h.job); if (j && j.mine) { const r = act({ do: 'pops', job: j.id, n: j.mine - 1 }); if (r.ok) v = G.view(g, ME, PL); } }
+      if (camp && camp.n < 1 && !(t.tile === camp.tile)) camp = null; t.run(); draw();
+    });
+    const quit = () => { if (held) { back(held); end(); draw(); } }; game.addEventListener('pointercancel', quit);
+    addEventListener('keydown', e => { if (e.key === 'Escape') { if (held) quit(); else if (camp) { camp = null; draw(); } } });
+    addEventListener('click', e => { if (performance.now() - dropped < 60) e.stopPropagation(); }, true);
+    $('scroll').addEventListener('scroll', place); addEventListener('resize', place);
+  }
+  const panels = on => { $('game').classList.toggle('shut', !on); txt('hide', on ? 'Hide panels' : 'Show panels'); };
+  function pickTile(i) { sel = i; camp = null; panels(true); draw(); const a = document.querySelector('aside'); a.scrollTop = 0; const p = a.getBoundingClientRect(), m = $('map').getBoundingClientRect(), x = m.left + (i % W + .5) * px, y = m.top + (Math.floor(i / W) + .5) * px; if (x > p.left - px && y > p.top - px) goTo(i); }
+  { // a mouse drags the map; touch screens already scroll it
+    const s = $('scroll'); let from = null, moved = false;
+    s.addEventListener('pointerdown', e => { moved = false; if (e.pointerType === 'mouse' && e.button === 0) from = [e.clientX, e.clientY, s.scrollLeft, s.scrollTop]; });
+    addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from[0], y = e.clientY - from[1]; if (!moved && Math.hypot(x, y) < 6) return; moved = true; s.style.cursor = 'grabbing'; s.scrollLeft = from[2] - x; s.scrollTop = from[3] - y; });
+    addEventListener('pointerup', () => { from = null; s.style.cursor = ''; }); addEventListener('pointercancel', () => { from = null; s.style.cursor = ''; });
+    s.addEventListener('click', e => { if (moved) { e.stopPropagation(); moved = false; } }, true);
+  }
+  $('map').addEventListener('click', e => { const r = $('map').getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H); if (g && x >= 0 && y >= 0 && x < W && y < H) pickTile(y * W + x); });
+  $('scroll').addEventListener('keydown', e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -W, ArrowDown: W }[e.key];
+    if (d) { e.preventDefault(); const n = (sel ?? home()) + d; if (n >= 0 && n < G.N) { sel = n; draw(); const s = $('scroll'), x = n % W * px, y = Math.floor(n / W) * px; if (x < s.scrollLeft + px || x > s.scrollLeft + s.clientWidth - 2 * px || y < s.scrollTop + px || y > s.scrollTop + s.clientHeight - 2 * px) goTo(n); } }
+    if (e.key === 'Enter' && sel !== null) $('sel').querySelector('button')?.focus();
+  });
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-cmd],[data-go],[data-pops],[data-shut],[data-again],[data-leave],[data-guide],[data-leaveguide]'); if (!t) return; const d = t.dataset;
+    if (d.guide) { if (!$('guide').open) $('guide').showModal(); drawGuide(); $('gbody').scrollTop = 0; }
+    else if (d.leaveguide) $('guide').close();
+    else if (d.leave) { camp = null; draw(); }
+    else if (d.cmd) { if (send(JSON.parse(d.cmd)) && t.closest('#menu')) { camp = null; draw(); } }
+    else if (d.pops) { const j = v.jobs.find(j => j.id === +d.pops); if (j) send({ do: 'pops', job: j.id, n: Math.max(0, j.mine + Math.min(+d.d, v.idle)) }); }
+    else if (d.go) { goTo(+d.go); pickTile(+d.go); }
+    else if (d.shut) dlg.close();
+    else if (d.again) { dlg.close(); g = null; $('game').hidden = true; $('start').hidden = false; $('resume').hidden = true; }
+  });
+  $('zin').onclick = () => setZoom(px * 1.35); $('zout').onclick = () => setZoom(px / 1.35); $('zhome').onclick = () => goTo(home());
+  $('guide').addEventListener('click', e => { if (e.target === $('guide')) $('guide').close(); });
+  $('sun').innerHTML = A.sun; $('book').firstChild.innerHTML = A.icon.book; $('hide').onclick = () => panels($('game').classList.contains('shut'));
+
+  // ---- running the match
+  const shut = () => { if (dlg.open) dlg.close(); g = v = null; net = null; ME = PL = 0; held = camp = null; $('menu').hidden = true; $('game').hidden = true; $('start').hidden = false; };
+  // For online.js: start or refresh a match that lives on the server.
+  window.Table = {
+    start(game, team, seat, link) { if (dlg.open) dlg.close(); ME = team; PL = seat; net = link; begin(game); }, shut, toast, esc, TEAM,
+    update(d) { if (!g || !net) return; Object.assign(g, d); draw(); }, playing: () => !!g,
+  };
+  function begin(game) { if (!net) ME = PL = 0; document.documentElement.style.setProperty('--me', TEAM[ME]); landKey = ''; g = game; held = camp = null; sel = null; acc = 0; ended = false; lastFeed = 1e9; $('board')._s = ''; $('start').hidden = true; $('game').hidden = false; scrollTo(0, 0); draw(); lastFeed = g.feedN; setZoom($('scroll').clientWidth < 500 ? 50 : 64, home()); }
+  $('setup').addEventListener('submit', e => { e.preventDefault(); const f = n => document.querySelector(`[name=${n}]:checked`).value; begin(G.createGame({ seed: (Math.random() * 2 ** 31) | 0, size: +f('size'), teams: +f('teams'), level: f('level'), map: f('map'), name: $('vname').value.trim() || 'Ithaca' })); });
+  const saved = () => store(s => { const x = JSON.parse(s.getItem(SAVE)); return x && x.v === 10 ? x : null; });
+  const sizes = () => { $('sizetip').textContent = { 1: 'Just you, with all 8 pops.', 2: 'You and 1 bot, with 4 pops each.', 3: 'You and 2 bots. You get 3 pops, and they get 3 and 2.' }[document.querySelector('[name=size]:checked').value]; }; sizes(); $('setup').addEventListener('change', sizes);
+  $('resume').addEventListener('click', () => { const s = saved(); if (s) begin(s); });
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(1, (now - last) / 1000); last = now; if (!g || net || g.phase === 'end') return;
+    acc += still && g.phase === 'play' ? 0 : dt; // everyone plays at the same speed. Only the tests can hold the clock
+    let n = 0;
+    while (acc >= 1) { acc--; const p = g.phase; G.tick(g); n++; if (g.phase !== p) acc = 0; }
+    if (n) { draw(); if (now - saveAt > 5000 && g.phase === 'play') { saveAt = now; store(s => s.setItem(SAVE, JSON.stringify(g))); } }
+  }, 100);
+  $('maps').innerHTML = Object.entries(G.MAPS).map(([k, m], n) => { const s = G.createGame({ map: k, seed: 4 }), d = s.map.map((t, i) => G.TERRAIN[t].water ? '' : `M${i % W} ${Math.floor(i / W)}h1.05v1.05h-1.05z`).join(''); return `<input type="radio" name="map" id="m-${k}" value="${k}" ${n ? '' : 'checked'}><label for="m-${k}"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="M0 0h${W}v${H}H0z" fill="#2b8fe6"/><path d="${d}" fill="#dcc08a" stroke="#8fdcf8" stroke-width="1.200"/><path d="${d}" fill="#6cc068"/>${s.villages.filter(o => o.t === G.FREE).map(o => `<circle cx="${o.tile % W + .5}" cy="${Math.floor(o.tile / W) + .5}" r="1.1" fill="#fff3d6" stroke="#2b1928" stroke-width=".5"/>`).join('')}${m.spawns.map((p, t) => `<circle cx="${p[0] + .5}" cy="${p[1] + .5}" r="2.6" fill="#ffcf45" stroke="#2b1928"/>`).join('')}</svg><b>${m.name}</b><span>${m.text}</span></label>`; }).join('');
+  document.body.insertAdjacentHTML('beforeend', A.defs()); document.documentElement.style.setProperty('--waves', `url(${A.sea()})`);
+  { // Behind the start form: a real match, played by bots for a hundred years. It runs in short slices, so the form stays quick.
+    const s = G.createGame({ seed: 11, map: 'close', allBots: true, level: 'hard' });
+    const slice = () => {
+      if (g) return; const t = performance.now(); while (s.sec < 640 && performance.now() - t < 14) G.tick(s); if (s.sec < 640) return setTimeout(slice, 4);
+      s.jobs = []; v = G.view(s, 0); px = 62; $('hero').innerHTML = `<div><canvas></canvas><svg viewBox="0 0 4400 3600">${scene()}</svg></div>`; A.paint($('hero').querySelector('canvas'), v.map, W, H, 56); v = null;
+    };
+    setTimeout(slice, 60);
+  }
+  $('resume').hidden = !saved();
+  const hot = window.claude?.hot; hot?.snapshot?.(() => net ? {} : { g }); hot?.ready?.(d => { if (d?.g?.v === 10 && d.g.phase !== 'end') begin(d.g); });
+  window.__test = { hold: on => { still = on; }, game: () => g, skip: n => { while (n-- && g.phase !== 'end') G.tick(g); draw(); }, draw, pick: pickTile, go: goTo };
+}
