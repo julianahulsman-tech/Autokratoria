@@ -1,6 +1,6 @@
 # Autokratoria
 
-**Autokratoría: 150 Years** is a Greek city builder and real-time strategy game for the browser. Unite free villages by road, build temples to the Greek gods, and have the most prestige after 150 years. A match takes 15 minutes.
+**Autokratoría: 150 Years** is a Greek city builder and real-time strategy game for the browser. Build temples to the Greek gods, raise your flag over free villages before your rivals do, and have the most prestige after 150 years. A match takes 15 minutes.
 
 ## Play
 

@@ -6,7 +6,7 @@
   const W = 44, H = 36, N = W * H;
   const VILLAGE_RANGE = 2, INFLUENCER_RANGE = 2, BUILDING_RANGE = 1, VILLAGE_GAP = 6, FREE = 3; // FREE: the owner number of villages nobody has united with
   // Pops do all the work. A job needs this much work, and each pop on it does 1 a second.
-  const WORK = { build: 40, influencer: 40, ground: 80, temple: 160, road: 30 }; // road: for each tile
+  const WORK = { build: 40, influencer: 40, ground: 80, temple: 160, road: 30, flag: 120 }; // road: for each tile
   const POPS = { team: 8 }; // for the whole team, all match long, however many players it has
 
   const TERRAIN = {
@@ -21,7 +21,7 @@
     mine: { name: 'Mine', on: ['lime'], res: 'cotton' }, goldmine: { name: 'Gold mine', on: ['gold'], res: 'gold' },
     sub: { name: 'Submarine', on: ['shoal'], res: 'cotton' }, influencer: { name: 'Influencer', on: ['plain'], cost: { gold: 1 } },
   };
-  // A ground costs 4 of one item + 4 of another. The temple on it is free. Gold is only ever spent on influencers.
+  // A ground can be built without its items, but it only works once it has been given 4 of one item + 4 of another. Temples are free. Gold is only ever spent on influencers.
   const SEA = { wood: 4, cotton: 4 }, FIRE = { wood: 4, food: 4 }, TOWN = { food: 4, cotton: 4 }, START = { wood: 0, food: 0, cotton: 0, gold: 1 };
   const GROUNDS = {
     pier: { name: 'Merchant pier', where: 'any water tile', gods: ['zeus', 'aphrodite'], cost: { ...SEA } },
@@ -137,10 +137,10 @@
 
   function createGame(o) {
     o = o || {};
-    const g = { v: 10, mapId: Object.hasOwn(MAPS, o.map || '') ? o.map : 'great', rng: (o.seed === undefined ? Date.now() : o.seed) | 0, phase: 'plan', left: PLAN, sec: 0, feed: [], feedN: 0, level: o.level || 'normal', levels: o.levels || null };
+    const g = { v: 11, mapId: Object.hasOwn(MAPS, o.map || '') ? o.map : 'great', rng: (o.seed === undefined ? Date.now() : o.seed) | 0, phase: 'plan', left: PLAN, sec: 0, feed: [], feedN: 0, level: o.level || 'normal', levels: o.levels || null };
     const m = makeMap(g, g.mapId); g.map = m.map;
     g.own = Array(N).fill(-1); // which team controls each tile
-    g.at = Array(N).fill(null); // building on each tile: {t: team, v: village, type, god?}
+    g.at = Array(N).fill(null); // building on each tile: {t: team, v: village, type}. A ground also has fed: it was given its items. A temple is type 'temple' with a god
     g.path = Array(N).fill(-1); // whose path is on each tile
     g.used = {}; g.jobs = []; g.jobN = 0; // work under way
     g.villages = []; g.players = []; g.teams = [];
@@ -166,23 +166,26 @@
   const claim = (g, team, i, r) => { for (const j of disc(i, r)) if (g.own[j] < 0) g.own[j] = team; };
   const influenceRange = (g, t) => INFLUENCER_RANGE + (hasGod(g, t, 'hermes') ? 1 : 0);
   function addVillage(g, t, tile, name) { g.villages.push({ id: g.villages.length, t, tile, name }); g.path[tile] = -1; claim(g, t, tile, VILLAGE_RANGE); }
-  // A free village joins the first team whose road reaches it, and brings its area and pops.
-  function unite(g, t) {
-    const net = network(g, t);
-    for (const v of g.villages) if (v.t === FREE && NEAR[v.tile].some(j => net.has(j))) {
-      v.t = t; for (const j of disc(v.tile, VILLAGE_RANGE)) if (g.own[j] === FREE) { g.own[j] = t; }
-      say(g, `${v.name} united with ${g.teams[t].name}`); g.jobs.filter(j => j.kind === 'road' && j.tile === v.tile).forEach(j => { if (j.t !== t) say(g, `You lost the race to ${v.name}`, j.t); drop(g, j); });
-      return unite(g, t);
-    }
+  // To unite with a free village a team needs a temple, a road that reaches it, and pops to raise the flag there. The first full flag wins.
+  function unite(g, t, v) {
+    v.t = t; for (const j of disc(v.tile, VILLAGE_RANGE)) if (g.own[j] === FREE) g.own[j] = t;
+    say(g, `${v.name} united with ${g.teams[t].name}`); say(g, `Your flag is up. ${v.name} is yours`, t); const late = g.jobs.filter(j => (j.kind === 'road' || j.kind === 'flag') && j.tile === v.tile && j.t !== t);
+    for (const o of new Set(late.map(j => j.t))) say(g, `You lost the race to ${v.name}`, o); g.jobs = g.jobs.filter(j => !((j.kind === 'road' || j.kind === 'flag') && j.tile === v.tile));
+  }
+  // A road has reached its village. With a temple, the pops who built it start on the flag.
+  function arrive(g, j) {
+    const v = villageAt(g, j.tile), has = templesOf(g, j.t).length > 0; drop(g, j); if (!v || v.t !== FREE) return;
+    say(g, `Your road has reached ${v.name}. ${has ? 'Your pops are raising the flag' : 'Build a temple, then raise your flag there'}`, j.t);
+    if (has && !g.jobs.some(o => o.t === j.t && o.kind === 'flag' && o.tile === j.tile)) g.jobs.push({ id: ++g.jobN, t: j.t, done: 0, pops: j.pops, crew: j.crew, by: j.by, tile: j.tile, kind: 'flag', need: WORK.flag, cost: {} });
   }
   const villagesOf = (g, t) => g.villages.filter(v => v.t === t);
   const villageAt = (g, i) => g.villages.find(v => v.tile === i);
   // A building belongs to your nearest village.
   const nearestVillage = (g, t, i) => villagesOf(g, t).reduce((a, v) => !a || dist(v.tile, i) < dist(a.tile, i) - 1e-9 ? v : a, null);
-  const countIn = (g, id) => g.at.reduce((n, b) => n + (b && b.v === id ? 1 + (b.god ? 1 : 0) : 0), 0) + g.jobs.reduce((n, j) => n + (j.v === id ? 1 + (j.whole ? 1 : 0) : 0), 0); // a ground and its temple are 2, and work under way counts
-  const groundIn = (g, id) => g.at.find(b => b && b.v === id && GROUNDS[b.type]) || g.jobs.find(j => j.v === id && (j.kind === 'ground' || j.whole));
+  const countIn = (g, id) => g.at.reduce((n, b) => n + (b && b.v === id ? 1 : 0), 0) + g.jobs.filter(j => j.v === id).length; // work under way counts too
+  const groundIn = (g, id) => g.at.find(b => b && b.v === id && GROUNDS[b.type]) || g.jobs.find(j => j.v === id && j.kind === 'ground');
   const templeIn = (g, id) => g.at.some(b => b && b.v === id && b.god) || g.jobs.some(j => j.v === id && j.kind === 'temple');
-  const jobAt = (g, i) => g.jobs.find(j => j.tile === i && j.kind !== 'road');
+  const jobAt = (g, i) => g.jobs.find(j => j.tile === i && j.kind !== 'road' && j.kind !== 'flag');
 
   // ---- pops
   // A team always has 8, shared out between its players: 8, or 4 and 4, or 3, 3 and 2. Everyone moves only their own.
@@ -212,45 +215,47 @@
     const speed = g.teams.map(t => speedOf(g, t.id));
     for (const j of shuffle(g, g.jobs)) {
       if (!g.jobs.includes(j) || !j.pops) continue;
+      if (j.kind === 'flag' && !isJoined(g, j.t, j.tile)) { say(g, `Your road to ${villageAt(g, j.tile).name} was cut, so your flag came down`, j.t); drop(g, j); continue; }
       j.done += j.pops * speed[j.t]; const T = g.teams[j.t];
       if (j.kind === 'road') {
         while (j.done >= WORK.road && g.jobs.includes(j)) {
-          const r = roadLeft(g, j.t, j.tile); if (!r || !r.length) { if (!r) say(g, 'A road was blocked, so its pops are idle again', j.t); drop(g, j); break; }
-          j.done -= WORK.road; g.path[r[0]] = j.t; j.laid++; if (r.length === 1 && !villageAt(g, j.tile)) drop(g, j); unite(g, j.t);
+          const r = roadLeft(g, j.t, j.tile); if (!r) { say(g, 'A road was blocked, so its pops are idle again', j.t); drop(g, j); break; } if (!r.length) { arrive(g, j); break; }
+          j.done -= WORK.road; g.path[r[0]] = j.t; j.laid++; if (r.length === 1) { if (villageAt(g, j.tile)) arrive(g, j); else drop(g, j); }
         }
       } else if (j.done >= j.need) {
+        if (j.kind === 'flag') { unite(g, j.t, villageAt(g, j.tile)); continue; }
         drop(g, j); const i = j.tile;
         if (j.kind === 'take') { const from = g.path[i]; g.path[i] = j.t; if (from >= 0 && from !== j.t) say(g, `${T.name} took over a road from ${g.teams[from].name}`); }
-        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].god = null; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, j.type === 'influencer' ? influenceRange(g, j.t) : BUILDING_RANGE); // free land only, never a rival's or a village's
+        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].fed = j.fed; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, j.type === 'influencer' ? influenceRange(g, j.t) : BUILDING_RANGE); // free land only, never a rival's or a village's
           if (BUILD[j.type] && BUILD[j.type].res) give(g, i); }
         if (j.kind === 'temple') {
           const was = prestigeRate(g, j.t), now = () => prestigeRate(g, j.t);
-          if (j.whole) { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, BUILDING_RANGE); } // the ground came with it
-          g.at[i].god = j.god; if (T.firstTemple === null) T.firstTemple = year(g);
+          g.at[i] = { t: j.t, v: j.v, type: 'temple', god: j.god }; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, BUILDING_RANGE); if (T.firstTemple === null) T.firstTemple = year(g);
           say(g, `${T.name} built a temple to ${GODS[j.god].name} in ${g.villages[j.v].name}`); if (now() > was) say(g, `You now get ${now()} prestige a year, up from ${was}`, j.t);
           // A new power also pays out for the buildings that already gave their item.
           for (const b of g.at) if (b && b.t === j.t && !b.wait && boostOf(j.god, b.type)) T.res[BUILD[b.type].res] += boostOf(j.god, b.type);
           if (j.god === 'hermes') g.at.forEach((o, k) => { if (o && o.t === j.t && o.type === 'influencer') claim(g, j.t, k, influenceRange(g, j.t)); });
         }
-        unite(g, j.t);
       }
     }
   }
 
   // ---- temples
   const templesOf = (g, t) => g.at.filter(b => b && b.t === t && b.god);
-  // A team can build each god's temple once, and as many worshipping grounds as it can pay for. Being built counts as taken.
+  // A team can build each god's temple once, and as many worshipping grounds as it likes. Being built counts as taken.
   const taken = (g, t, god) => hasGod(g, t, god) || g.jobs.some(j => j.t === t && j.god === god);
   const hasGod = (g, t, god) => g.at.some(b => b && b.t === t && b.god === god);
   const groundsOf = (g, t) => g.at.filter(b => b && b.t === t && GROUNDS[b.type]);
-  // Yearly prestige for a list of worshipping grounds [{type, god or null}]. Every ground makes 1 offering a year for the gods of
-  // its kind, and each offering gives 1 prestige. Without a temple of that kind anywhere in the team, the ground makes nothing.
+  // Yearly prestige from a list of buildings [{type, fed}, {type: 'temple', god}]. A ground works when it has its items and the team has a
+  // temple of its kind. It then makes 1 offering a year, and each offering gives 1 prestige. A temple gives prestige, by Zeus, Apollo, Ares or
+  // Dionysus, only while a ground of its kind works. All other powers start at once.
   function prestigeFor(list) {
-    const has = god => list.some(b => b.god === god), zeus = has('zeus'), apollo = has('apollo'), ares = has('ares'), works = new Set(list.filter(b => b.god).map(b => b.type));
-    return list.reduce((n, b) => works.has(b.type) ? n + 1 + (zeus && b.god && b.god !== 'zeus' ? 1 : 0) + (apollo && b.type === 'stoa' ? 1 : 0) + (ares && b.type === 'agora' ? 1 : 0) : n, 0);
+    const fed = new Set(list.filter(b => b.fed).map(b => b.type)), awake = list.filter(b => b.god && fed.has(GODS[b.god].ground)).map(b => b.god), kinds = new Set(awake.map(k => GODS[k].ground));
+    return list.reduce((n, b) => b.fed && kinds.has(b.type) ? n + 1 + (awake.includes('apollo') && b.type === 'stoa' ? 1 : 0) + (awake.includes('ares') && b.type === 'agora' ? 1 : 0) : n, 0) + (awake.includes('zeus') ? awake.length - 1 : 0);
   }
-  const FOOD_PER = 8, foodPrestige = (g, t) => hasGod(g, t, 'dionysus') ? Math.floor(g.teams[t].res.food / FOOD_PER) : 0;
-  const prestigeRate = (g, t) => prestigeFor(groundsOf(g, t)) + foodPrestige(g, t);
+  const isAwake = (g, t, god) => hasGod(g, t, god) && groundsOf(g, t).some(b => b.fed && b.type === GODS[god].ground);
+  const FOOD_PER = 8, foodPrestige = (g, t) => isAwake(g, t, 'dionysus') ? Math.floor(g.teams[t].res.food / FOOD_PER) : 0;
+  const prestigeRate = (g, t) => prestigeFor(g.at.filter(b => b && b.t === t && (b.god || b.fed))) + foodPrestige(g, t);
 
   const active = g => g.events.filter(e => year(g) >= e.year && year(g) < e.year + EVENTS[e.type].years).map(e => e.type);
 
@@ -324,26 +329,32 @@
         if (jobAt(g, i)) return stop('Your pops are already working here', d.cost);
         const h = nearestVillage(g, t, i);
         const full = room(); if (full) return stop(full, d.cost);
-        return ready(d.cost, { kind: 'ground', type: c.type, need: WORK.ground, v: h.id });
+        // With the items at hand they are used at once. Without them it can still be built, and gets them later.
+        const fed = canPay(team, d.cost), out = ready(fed ? d.cost : {}, { kind: 'ground', type: c.type, need: WORK.ground, v: h.id, fed }); if (!fed) out.later = d.cost; return out;
       }
       case 'temple': {
         const d = Object.hasOwn(GODS, c.god) && GODS[c.god]; if (!d) return no('Unknown god');
-        if (!b) { // on an empty tile the pops build the worshipping ground and the temple in one go, for the price of the ground
-          const s = plan(g, playerId, { do: 'ground', type: d.ground, tile: i }); if (!s.ok && !s.poor) return s;
-          if (taken(g, t, c.god)) return stop(`Your team already has a temple to ${d.name}`, s.cost);
-          const h = nearestVillage(g, t, i), n = countIn(g, h.id); if (templeIn(g, h.id)) return stop(`${h.name} already has a temple, and a village can only have 1`, s.cost);
-          if (n + 2 > CAP) return stop(`${h.name} is full (${n}/${CAP} buildings). A temple and its ground count as 2`, s.cost);
-          return ready(s.cost, { kind: 'temple', whole: true, type: d.ground, god: c.god, need: WORK.ground + WORK.temple, v: h.id });
-        }
-        if (b.t !== t || !GROUNDS[b.type]) return stop('Something else is already built here', {});
-        if (b.god) return stop('This ground already holds a temple', {});
-        if (jobAt(g, i)) return stop('A temple is already being built here', {});
-        if (!GROUNDS[b.type].gods.includes(c.god)) return stop(`${d.name} cannot be worshipped at a ${GROUNDS[b.type].name.toLowerCase()}`, {});
+        if (v || b) return stop('Something is already built here', {});
+        if (!mine) return stop(area(), {});
+        if (jobAt(g, i)) return stop('Your pops are already working here', {});
         if (taken(g, t, c.god)) return stop(`Your team already has a temple to ${d.name}`, {});
-        const h = g.villages[b.v];
-        if (templeIn(g, b.v)) return stop(`${h.name} already has a temple, and a village can only have 1`, {});
-        const n = countIn(g, b.v); if (n + 1 > CAP) return stop(`${h.name} is full (${n}/${CAP} buildings)`, {});
-        return ready({}, { kind: 'temple', god: c.god, need: WORK.temple, v: b.v });
+        if (!g.at.some(o => o && o.t === t && o.type === d.ground)) return stop(`Build a ${GROUNDS[d.ground].name.toLowerCase()} first. ${d.name} needs one`, {});
+        const h = nearestVillage(g, t, i); if (templeIn(g, h.id)) return stop(`${h.name} already has a temple, and a village can only have 1`, {});
+        const full = room(); if (full) return stop(full, {});
+        return ready({}, { kind: 'temple', god: c.god, need: WORK.temple, v: h.id });
+      }
+      case 'supply': { // gives a ground the items it was built without. No pops needed
+        if (!b || b.t !== t || !GROUNDS[b.type]) return no('Only your worshipping grounds need items');
+        if (b.fed) return no('This ground already has its items');
+        const out = ready(GROUNDS[b.type].cost, {}); if (!out.ok) return out;
+        return { ...out, run: () => { const was = prestigeRate(g, t); b.fed = true; const now = prestigeRate(g, t); say(g, now > was ? `You now get ${now} prestige a year, up from ${was}` : `Your ${GROUNDS[b.type].name.toLowerCase()} has its items. It still needs a temple of its kind`, t); } };
+      }
+      case 'flag': {
+        if (!v || v.t !== FREE) return no(!v ? 'There is no village here' : v.t === t ? 'This village is already yours' : `${v.name} has already united with ${g.teams[v.t].name}`);
+        if (g.jobs.some(j => j.t === t && j.kind === 'flag' && j.tile === i)) return no('Your flag is already going up here');
+        if (!isJoined(g, t, i)) return no('Your road has not reached this village yet');
+        if (!templesOf(g, t).length) return no('Build a temple first. Then you can unite with villages');
+        return ready({}, { kind: 'flag', need: WORK.flag });
       }
       case 'road': { // to a free village, or to any tile
         if (v && v.t === t) return no('This village is already yours');
@@ -352,7 +363,7 @@
         if (g.path[i] === t) return no('Your road is already here');
         if (g.path[i] >= 0) return no(mine ? 'Take over the road that is here' : `${g.teams[g.path[i]].name} has a road here. You can only take over roads in your own area`);
         if (g.jobs.some(j => j.t === t && j.kind === 'road' && j.tile === i)) return no('Your pops are already building this road');
-        const r = roadLeft(g, t, i); if (!r) return no('No way through for a road');
+        const r = roadLeft(g, t, i); if (!r) return no('No way through for a road'); if (v && !r.length) return no('Your road is already here. Now raise your flag');
         const out = ready({}, { kind: 'road', laid: 0 }); if (!out.ok) return out;
         return { ...out, run: () => { out.run(); if (v) say(g, `${team.name} is building a road to ${v.name}`); } };
       }
@@ -370,7 +381,7 @@
     }
     return no('Unknown action');
   }
-  const check = (g, p, c) => { const r = plan(g, p, c); return { ok: r.ok, why: r.why, cost: r.cost, poor: r.poor }; };
+  const check = (g, p, c) => { const r = plan(g, p, c); return { ok: r.ok, why: r.why, cost: r.cost, poor: r.poor, later: r.later }; };
   function command(g, p, c) {
     const r = plan(g, p, c); if (!r.ok) return { ok: false, why: r.why };
     const t = g.teams[g.players[p].team]; for (const k in r.cost) t.res[k] -= r.cost[k];
@@ -404,27 +415,25 @@
     const land = shuffle(g, g.own.map((o, i) => o === t && !g.at[i] && !villageAt(g, i) && !jobAt(g, i) ? i : -1).filter(i => i >= 0));
     if (!helper && rnd(g) >= lv.noise) {
       const steal = land.find(i => g.path[i] >= 0 && g.path[i] !== t); if (steal !== undefined && rnd(g) < 0.2 && act({ do: 'take', tile: steal, pops: small })) return;
-      const temples = templesOf(g, t).length, has = k => hasGod(g, t, k) || g.jobs.some(j => j.t === t && j.god === k);
-      const temple = v => g.at.some(b => b && b.v === v && b.god) || g.jobs.some(j => j.v === v && j.kind === 'temple');
-      const n = k => g.at.filter(b => b && b.t === t && b.type === k).length + g.jobs.filter(j => j.t === t && j.kind === 'ground' && j.type === k).length;
+      const has = k => hasGod(g, t, k) || g.jobs.some(j => j.t === t && j.god === k), some = templesOf(g, t).length > 0, coming = some || g.jobs.some(j => j.t === t && j.kind === 'temple');
+      const n = k => g.at.filter(b => b && b.t === t && b.type === k).length, dig = g.jobs.filter(j => j.t === t && j.kind === 'ground');
+      if (some) for (const v of g.villages) if (v.t === FREE && isJoined(g, t, v.tile) && act({ do: 'flag', tile: v.tile, pops: big })) return;
+      // Give items to grounds that will work with them.
+      const kinds = new Set(Object.keys(GODS).filter(k => hasGod(g, t, k)).map(k => GODS[k].ground)), hungry = g.at.findIndex(b => b && b.t === t && GROUNDS[b.type] && !b.fed && kinds.has(b.type) && canPay(T, GROUNDS[b.type].cost)); if (hungry >= 0) act({ do: 'supply', tile: hungry });
       const rank = { zeus: 9, dionysus: 8.5, hephaestus: 7.5, poseidon: 6, athena: 5, themis: 4.5, hermes: 4, artemis: 3.5, demeter: 3, aphrodite: 2.5, apollo: 3 + n('stoa') * 2, ares: 3 + n('agora') * 2 };
-      const best = gods => gods.filter(k => !has(k)).sort((a, b) => rank[b] - rank[a])[0];
-      const bare = g.at.map((b, i) => b && b.t === t && GROUNDS[b.type] && !b.god && !temple(b.v) ? [best(GROUNDS[b.type].gods), i] : null).filter(x => x && x[0]).sort((a, b) => rank[b[0]] - rank[a[0]])[0];
-      if (bare && act({ do: 'temple', tile: bare[1], god: bare[0], pops: big })) return;
-      // A ground for a new god in a village without one. Otherwise more grounds, best of all those that Apollo or Ares doubles.
-      const needs = v => !temple(v.id) && count[v.id] <= CAP - 2 && !g.jobs.some(j => j.v === v.id && j.kind === 'ground') && !g.at.some(b => b && b.v === v.id && GROUNDS[b.type] && best(GROUNDS[b.type].gods));
-      const waiting = vs.filter(needs), rich = !waiting.length || Object.keys(GODS).every(has) || T.res.wood + T.res.food + T.res.cotton >= 20;
-      for (const v of [...waiting, ...(rich ? vs.filter(v => count[v.id] < CAP - (temple(v.id) ? 0 : 1)) : [])]) {
-        const spots = land.filter(i => nearestVillage(g, t, i).id === v.id), spot = {};
-        for (const k in GROUNDS) if (canPay(T, GROUNDS[k].cost)) spot[k] = spots.filter(i => !/must be/.test(plan(g, p.id, { do: 'ground', type: k, tile: i }).why || '')).sort((a, b) => (/plain|deep/.test(g.map[b]) - /plain|deep/.test(g.map[a])))[0];
-        const open = Object.keys(spot).filter(k => spot[k] !== undefined), god = needs(v) && best(Object.keys(GODS).filter(k => open.includes(GODS[k].ground)));
-        const works = k => GROUNDS[k].gods.some(has), worth = k => !works(k) ? 0 : (k === 'stoa' && has('apollo')) || (k === 'agora' && has('ares')) ? 2 : k === 'stoa' || k === 'agora' ? 1.5 : 1, type = god ? GODS[god].ground : rich && open.filter(works).sort((a, b) => worth(b) - worth(a))[0];
-        if (type && act({ do: 'ground', type, tile: spot[type], pops: big })) return;
-      }
+      const best = gods => gods.filter(k => !has(k)).sort((a, b) => rank[b] - rank[a])[0], poorest = i => (g.map[i] === 'deep' ? 3 : g.used[i] ? 2 : g.map[i] === 'plain' ? 1 : 0);
+      const bare = vs.filter(v => !templeIn(g, v.id) && count[v.id] < CAP), god = best(Object.keys(GODS).filter(k => n(GODS[k].ground)));
+      if (bare.length && god) { const i = land.filter(i => bare.includes(nearestVillage(g, t, i))).sort((a, b) => poorest(b) - poorest(a))[0]; if (i !== undefined && act({ do: 'temple', god, tile: i, pops: big })) return; }
+      // A first ground at once, even without items. Later a new kind for a village without a temple, or more of the kinds that work.
+      const sites = k => land.filter(i => count[nearestVillage(g, t, i).id] < CAP - (templeIn(g, nearestVillage(g, t, i).id) ? 0 : 1) && !/must be/.test(plan(g, p.id, { do: 'ground', type: k, tile: i }).why || '')).sort((a, b) => poorest(b) - poorest(a))[0];
+      const fresh = bare.length && !god && !dig.length, rich = Object.keys(GODS).every(has) || !bare.length || T.res.wood + T.res.food + T.res.cotton >= 20;
+      const worth = k => (k === 'stoa' && has('apollo')) || (k === 'agora' && has('ares')) ? 2 : k === 'stoa' || k === 'agora' ? 1.5 : 1;
+      const order = fresh ? Object.keys(GROUNDS).filter(k => best(GROUNDS[k].gods) && (!coming || canPay(T, GROUNDS[k].cost))).sort((a, b) => rank[best(GROUNDS[b].gods)] - rank[best(GROUNDS[a].gods)]) : rich ? Object.keys(GROUNDS).filter(k => kinds.has(k) && canPay(T, GROUNDS[k].cost)).sort((a, b) => worth(b) - worth(a)) : [];
+      for (const k of order) { const i = sites(k); if (i !== undefined && act({ do: 'ground', type: k, tile: i, pops: big })) return; }
       // Race for the free village that is quickest to reach.
-      if (y < 145 && made >= 3 && g.jobs.filter(j => j.t === t && j.kind === 'road').length < 1) {
+      if (y < 140 && coming && g.jobs.filter(j => j.t === t && (j.kind === 'road' || j.kind === 'flag')).length < 1) {
         const near = g.villages.filter(v => v.t === FREE).map(v => [v, Math.min(...vs.map(o => dist(o.tile, v.tile)))]).sort((a, b) => a[1] - b[1]).slice(0, 4);
-        const goals = near.map(([v]) => { const r = routeTo(g, t, v.tile); if (!r) return null; const mine = r.length * WORK.road / big, lost = g.jobs.some(j => j.kind === 'road' && j.tile === v.tile && j.t !== t && (secondsLeft(g, j) || 1e9) < mine * 0.8); return lost ? null : [r.length, v.tile]; }).filter(Boolean).sort((a, b) => a[0] - b[0]);
+        const goals = near.map(([v]) => { const r = routeTo(g, t, v.tile); if (!r || !r.length) return null; const mine = r.length * WORK.road / big, lost = g.jobs.some(j => j.kind === 'road' && j.tile === v.tile && j.t !== t && (secondsLeft(g, j) || 1e9) < mine * 0.8); return lost ? null : [r.length, v.tile]; }).filter(Boolean).sort((a, b) => a[0] - b[0]);
         if (goals.length && act({ do: 'road', tile: goals[0][1], pops: big })) return;
       }
       if (T.res.gold >= BUILD.influencer.cost.gold && land.some(i => g.map[i] === 'plain')) {
@@ -466,6 +475,6 @@
       teams: g.teams.map(o => o.id === t ? o : { ...o, orders: 'free', res: { wood: 0, food: hasGod(g, o.id, 'dionysus') ? o.res.food - o.res.food % 8 : 0, cotton: 0, gold: 0 } }) };
   }
 
-  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, BUILDING_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, templeIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod };
+  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, BUILDING_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, templeIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod, isAwake };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof self !== 'undefined' ? self : this);

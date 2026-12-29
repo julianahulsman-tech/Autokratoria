@@ -17,7 +17,7 @@
   const store = f => { try { return f(localStorage); } catch { return null; } };
   const water = i => G.TERRAIN[v.map[i]].water, name = t => t === G.FREE ? 'A free village' : v.teams.find(o => o.id === t).name;
   const twice = k => k === 'stoa' && G.hasGod(g, ME, 'apollo') || k === 'agora' && G.hasGod(g, ME, 'ares') ? 1 : 0; // Apollo and Ares
-  const jobName = j => j.kind === 'road' ? (v.villages.some(o => o.tile === j.tile) ? 'Road to ' + v.villages.find(o => o.tile === j.tile).name : 'Road') : j.kind === 'take' ? 'Taking over a road' : j.kind === 'temple' ? 'Temple of ' + G.GODS[j.god].name : (G.BUILD[j.type] || G.GROUNDS[j.type]).name;
+  const jobName = j => j.kind === 'road' ? (v.villages.some(o => o.tile === j.tile) ? 'Road to ' + v.villages.find(o => o.tile === j.tile).name : 'Road') : j.kind === 'flag' ? 'Flag over ' + v.villages.find(o => o.tile === j.tile).name : j.kind === 'take' ? 'Taking over a road' : j.kind === 'temple' ? 'Temple of ' + G.GODS[j.god].name : (G.BUILD[j.type] || G.GROUNDS[j.type]).name;
   const part = j => j.kind === 'road' ? (j.laid + j.done / G.WORK.road) / Math.max(1, j.laid + j.tiles) : Math.min(1, j.done / j.need);
 
   // ---- playing without a mouse: tap a tile, choose how many pops, tap what to build. Every step also has a key.
@@ -27,11 +27,12 @@
   const setEasy = on => { easy = on; store(s => s.setItem('autokratoria-nomouse', on ? '1' : '0')); document.querySelectorAll('[data-nomouse]').forEach(b => b.checked = on); $('game').classList.toggle('easy', on); $('game').classList.toggle('keys', on && !touch); if (g) { held = camp = null; draw(); } };
   const sending = () => Math.max(1, Math.min(crew, v.idle || 1));
 
-  // On an empty tile you choose from two lists: buildings, or temples that come with their worshipping ground.
+  // On an empty tile you choose from two lists: buildings, or temples. A temple needs a ground of its kind somewhere in the team.
   let tab = 'build';
-  const godsFor = i => Object.keys(G.GODS).filter(k => !/must be/.test(G.check(g, PL, { do: 'temple', god: k, tile: i }).why || ''));
+  const godsNow = () => Object.keys(G.GODS).filter(k => v.at.some(b => b && b.t === ME && b.type === G.GODS[k].ground));
   const tabs = p => `<div class="seg" role="group" aria-label="What to build">${[['build', 'Buildings'], ['temple', 'Temples']].map(([k, n]) => `<button id="${p}${k}" data-tab="${k}" aria-pressed="${tab === k}">${n}</button>`).join('')}</div>`;
-  const noTemple = i => { const h = G.nearestVillage(g, ME, i); return G.templeIn(g, h.id) ? `${esc(h.name)} already has its 1 temple. Choose a tile that belongs to another village.` : ''; };
+  const noTemple = i => { const h = G.nearestVillage(g, ME, i); return G.templeIn(g, h.id) ? `${esc(h.name)} already has its 1 temple. Choose a tile that belongs to another village.` : !godsNow().length ? 'Build a worshipping ground first. It is in the Buildings list, and you can build it without its items.' : !left(godsNow()).length ? 'Your team already has every temple its grounds allow. Another kind of ground opens 2 more.' : ''; };
+  const kindWorks = k => v.at.some(b => b && b.t === ME && b.type === k && b.fed), paid = c => Object.keys(c).map(r => `${c[r]} ${r}`).join(' and ');
   const left = l => l.filter(k => !G.hasGod(g, ME, k) && !v.jobs.some(j => j.t === ME && j.god === k));
 
   let held = null, camp = null, folk = []; // the pop on the pointer, pops waiting on a tile for a choice, and every pop you can grab on the map
@@ -60,10 +61,10 @@
       if (q) {
         if (v.map[i] !== 'plain') lots += water(i) ? `<ellipse cx="${x + 50}" cy="${y + 62}" rx="50" ry="36" fill="#5cc4f4" opacity=".55"/>` : `<path transform="translate(${x} ${y})" d="M6 30Q18 2 50 6Q88 0 96 32Q104 66 88 92Q50 106 12 94Q-4 62 6 30" fill="#74c56d"/>`;
         if (q.god) at(y + 60, `<g transform="translate(${x - 28} ${y - 62}) scale(.78)"><use href="#t-${q.god}"/></g>`); else at(y, use(`b-${q.type}-art`, x, y, q.t));
-        if (g && q.t === ME && G.GROUNDS[q.type] && !G.GROUNDS[q.type].gods.some(k => G.hasGod(g, ME, k))) at(y + 90, use('a-warn', x + 84, y + 84));
+        if (g && q.t === ME && G.GROUNDS[q.type] && !(q.fed && G.GROUNDS[q.type].gods.some(k => G.hasGod(g, ME, k)))) at(y + 90, use('a-warn', x + 84, y + 84));
       }
     }
-    folk = []; const pop = (x, y, t, src) => { if (g && src) folk.push({ x, y: y - 4, ...src }); return `<use href="#a-pawn" transform="translate(${x} ${y}) scale(1.3)" style="--t:${g && t === ME && !src ? `color-mix(in srgb,${TEAM[t]} 45%,#fff)` : TEAM[t]}"/>`; }; // your teammates' pops are paler, and only yours can be grabbed
+    let flags = ''; folk = []; const pop = (x, y, t, src) => { if (g && src) folk.push({ x, y: y - 4, ...src }); return `<use href="#a-pawn" transform="translate(${x} ${y}) scale(1.3)" style="--t:${g && t === ME && !src ? `color-mix(in srgb,${TEAM[t]} 45%,#fff)` : TEAM[t]}"/>`; }; // your teammates' pops are paler, and only yours can be grabbed
     if (g) { // idle pops stand in front of your villages, and pops waiting for a choice stand on their tile
       const mine = v.villages.filter(o => o.t === ME), wait = camp ? camp.n : 0;
       for (let k = 0; k < v.idle - wait + v.rest; k++) { if (held && held.k === k) continue; const own = k < v.idle - wait; const o = mine[k % mine.length], s = Math.floor(k / mine.length); at(1e6, pop(o.tile % W * 100 + (Math.floor(s / 4) % 2 ? 20 : 5) + (s % 4) * 31, Math.floor(o.tile / W) * 100 + 110 + Math.floor(s / 4) * 30, ME, own && { k })); }
@@ -76,7 +77,11 @@
         top += `<path d="${d}" stroke="${A.INK}" stroke-width="15" stroke-dasharray=".1 27"/><path d="${d}" stroke="${TEAM[j.t]}" stroke-width="9" stroke-dasharray=".1 27"/>`; at(1e6, crew(w[0] % W * 100, Math.floor(w[0] / W) * 100)); return;
       }
       const x = j.tile % W * 100, y = Math.floor(j.tile / W) * 100;
-      if ((j.kind !== 'temple' || j.whole) && j.kind !== 'take') { if (v.map[j.tile] !== 'plain' && !water(j.tile)) lots += `<path transform="translate(${x} ${y})" d="M6 30Q18 2 50 6Q88 0 96 32Q104 66 88 92Q50 106 12 94Q-4 62 6 30" fill="#74c56d"/>`; at(y, use('a-site', x, y)); }
+      if (j.kind === 'flag') { // each team has its own pole beside the village, and its flag climbs as the pops work
+        const n = v.jobs.filter(o => o.kind === 'flag' && o.tile === j.tile && o.t < j.t).length, side = [1, -1, 1][n], px0 = x + [116, -16, 176][n], up = y + 66 - 124 * part(j);
+        flags += `<path d="M${px0} ${y + 104}V${y - 66}" stroke="${A.INK}" stroke-width="13" stroke-linecap="round"/><path d="M${px0} ${y + 102}V${y - 64}" stroke="#ecd3a0" stroke-width="5" stroke-linecap="round"/><path d="M${px0} ${up}h${58 * side}l${-15 * side} 19l${15 * side} 19h${-58 * side}z" fill="${TEAM[j.t]}" stroke="${A.INK}" stroke-width="6" stroke-linejoin="round"/>`; at(1e6, crew(x + [96, -110, 156][n], y + 44)); return;
+      }
+      if (j.kind !== 'take') { if (v.map[j.tile] !== 'plain' && !water(j.tile)) lots += `<path transform="translate(${x} ${y})" d="M6 30Q18 2 50 6Q88 0 96 32Q104 66 88 92Q50 106 12 94Q-4 62 6 30" fill="#74c56d"/>`; at(y, use('a-site', x, y)); }
       at(1e6, `${crew(x, y)}<path d="M${x + 6} ${y + 2}h88v17h-88z" fill="#f6ecd8" stroke="${A.INK}" stroke-width="5" stroke-linejoin="round"/><path d="M${x + 9} ${y + 5}h${82 * part(j)}v11h-${82 * part(j)}z" fill="${TEAM[j.t]}"/>`);
     });
     let tags = '';
@@ -91,7 +96,7 @@
     const s = sel === null ? '' : `<g transform="${pos(sel)}"><path d="${hex}" fill="#fff" fill-opacity=".1" stroke="${A.INK}" stroke-width="13"/><path d="${hex}" fill="none" stroke="#fff8e6" stroke-width="7"/></g>`;
     const reach = g && sel !== null && v.at[sel]?.type === 'influencer' && v.at[sel].t === ME ? G.disc(sel, G.influenceRange(g, ME)).map(j => `<path d="M${j % W * 100} ${Math.floor(j / W) * 100}h100v100h-100z"/>`).join('') : '';
     things.sort((a, b) => a[0] - b[0]);
-    return `${lots}<g fill="none" stroke-linecap="round">${paths}${top}</g>${lines}<g fill="#fff" opacity=".28">${reach}</g>${things.map(o => o[1]).join('')}${s}${tags}`;
+    return `${lots}<g fill="none" stroke-linecap="round">${paths}${top}</g>${lines}<g fill="#fff" opacity=".28">${reach}</g>${things.map(o => o[1]).join('')}${s}${tags}${flags}`;
   }
   // The part of the map that the panels leave free.
   const free = () => { const s = $('scroll'), a = document.querySelector('aside'), shut = $('game').classList.contains('shut'), wide = innerWidth > 860; return { x: (s.clientWidth - (wide && !shut ? a.offsetWidth + 16 : 0)) / 2, y: (s.clientHeight - (!wide && !shut ? a.offsetHeight : 0)) / 2 + (wide ? 0 : 50) }; };
@@ -106,21 +111,22 @@
   const bold = c => Object.keys(c).map(r => `<span>${A.icon[r]}${c[r]} ${r}</span>`).join('');
   function drawGuide() {
     if (!$('guide').open) return;
-    const live = g && v, art = (id, box = '-8 -14 120 120') => `<svg viewBox="${box}" aria-hidden="true"><use href="#${id}" style="--t:${TEAM[ME]}"/></svg>`;
-    const spot = k => live && v.at.some(b => b && b.t === ME && b.type === k && !b.god && !v.villages[b.v].god);
+    const live = g && v, room = live && v.villages.some(o => o.t === ME && !G.templeIn(g, o.id)), art = (id, box = '-8 -14 120 120') => `<svg viewBox="${box}" aria-hidden="true"><use href="#${id}" style="--t:${TEAM[ME]}"/></svg>`;
+    const spot = k => room && v.at.some(b => b && b.t === ME && b.type === k);
     const state = (k, t) => !live ? '' : G.hasGod(g, ME, k) ? '<em class="have">Your team has it</em>' : v.jobs.some(j => j.t === ME && j.god === k) ? '<em class="now">Being built</em>' : spot(t) ? '<em class="now">You can build it now</em>' : '';
     const items = G.RES.map(res => `<li>${A.icon[res]}<b>${res[0].toUpperCase() + res.slice(1)}</b><div>${Object.entries(G.BUILD).filter(([, b]) => b.res === res).map(([k, b]) => `<span>${art(`b-${k}-art`)}${b.name}<small>on ${b.on.map(t => G.TERRAIN[t].name.toLowerCase()).join(' or ')}</small></span>`).join('')}</div></li>`).join('');
-    put('gbody', `<ol class="how"><li>${art('b-sawmill-art')}<b>1. Get items</b>Each resource building gives its item once. Every building also adds the free land 1 tile around it.</li><li>${art('b-stoa-art')}<b>2. Build a ground</b>Pay its items. A village can hold several.</li><li>${art('t-zeus', '-8 -22 220 220')}<b>3. Add the temple</b>Click the ground and choose a god. It is free.</li><li>${A.icon.flame}<b>4. Earn prestige</b>Every ground of that kind gives 1 a year.</li></ol>
-      <p class="tip"><b>Quick way:</b> pick an empty tile, open Temples and choose a god. Your pops build the ground and the temple in one go, for the price of the ground.</p><p class="tip">A ground makes nothing until your team has a temple of its kind. One temple is enough for all your grounds of that kind. Each village can hold 1 temple, and your team can build each god only once.</p>
-      ${Object.entries(G.GROUNDS).map(([t, d]) => `<section><div class="need">${art(`b-${t}-art`)}<h3>${d.name}</h3><p>Build on ${d.where}</p><p class="c">${bold(d.cost)}</p></div><div class="pair">${d.gods.map(k => { const o = G.GODS[k]; return `<article style="--g:${A.COL[k]}">${art('t-' + k, '-8 -22 220 220')}<div><h3>${o.name}</h3>${state(k, t)}<p>${o.power}.</p>${o.note ? `<p class="dim">${o.note}</p>` : ''}</div></article>`; }).join('')}</div></section>`).join('')}
-      <h2 class="mid">Where items come from</h2><ul class="items">${items}</ul>`);
+    put('gbody', `<ol class="how"><li>${art('b-stoa-art')}<b>1. Build a ground</b>A worshipping ground is free to build, even without its items.</li><li>${art('t-zeus', '-8 -22 220 220')}<b>2. Build a temple</b>Any empty tile in your area, open Temples, choose a god.</li><li>${art('a-village', '-16 -16 136 136')}<b>3. Unite</b>Bring a road to a free village and raise your flag there.</li><li>${A.icon.flame}<b>4. Earn prestige</b>Give your grounds their items. Each then makes 1 a year.</li></ol>
+      <p class="tip"><b>Racing for a village:</b> pops raise the flag, and more pops raise it faster. Take them off and it stops. Several teams can raise a flag at the same village, and the first full flag wins it.</p>
+      <p class="tip">A ground works once it has its items and your team has a temple of its kind. One temple is enough for all your grounds of that kind. Until one of them works, that temple gives no prestige, but you can still unite. Each village can hold 1 temple, and your team can build each god only once.</p>
+      ${Object.entries(G.GROUNDS).map(([t, d]) => `<section><div class="need">${art(`b-${t}-art`)}<h3>${d.name}</h3><p>Build on ${d.where}</p><p class="c">Works with ${bold(d.cost)}</p></div><div class="pair">${d.gods.map(k => { const o = G.GODS[k]; return `<article style="--g:${A.COL[k]}">${art('t-' + k, '-8 -22 220 220')}<div><h3>${o.name}</h3>${state(k, t)}<p>${o.power}.</p>${o.note ? `<p class="dim">${o.note}</p>` : ''}</div></article>`; }).join('')}</div></section>`).join('')}
+      <h2 class="mid">Where items come from</h2><p>Each resource building gives its item once. Every building also adds the free land 1 tile around it.</p><ul class="items">${items}</ul>`);
   }
 
   // ---- the panel for one tile
   const face = k => `<svg class="face" viewBox="-8 -22 220 220" aria-hidden="true"><use href="#t-${k}"/></svg>`;
   function option(id, label, gain, c, need, note, main) {
     const r = G.check(g, PL, c), n = easy ? sending() : Math.max(1, Math.min(3, v.idle || v.pops)); if (easy) c = { ...c, pops: Math.min(n, v.idle) };
-    return `<button id="${id}" class="act ${r.ok && main !== false ? 'go' : ''}" data-cmd='${JSON.stringify(c)}' aria-disabled="${!r.ok}"><b>${label}</b><small>${gain}</small>${r.cost && Object.keys(r.cost).length ? cost(r.cost) : ''}<small class="c">${need ? `${Math.ceil(need / n / G.speedOf(g, ME))} s with ${n} pops` : ''}${note ? `${need ? '. ' : ''}${note}` : ''}</small>${r.ok ? '' : `<span class="why">${esc(r.why)}</span>`}</button>`;
+    return `<button id="${id}" class="act ${r.ok && main !== false ? 'go' : ''}" data-cmd='${JSON.stringify(c)}' aria-disabled="${!r.ok}"><b>${label}</b><small>${gain}</small>${r.cost && Object.keys(r.cost).length ? cost(r.cost) : ''}<small class="c">${need ? `${Math.ceil(need / n / G.speedOf(g, ME))} s with ${n} pops` : ''}${note ? `${need ? '. ' : ''}${note}` : ''}${r.later ? `. You can build it now, and it will work once you give it ${paid(r.later)}` : ''}</small>${r.ok ? '' : `<span class="why">${esc(r.why)}</span>`}</button>`;
   }
   const stepper = (j, k) => `<div class="step"><button id="${k}m${j.id}" data-pops="${j.id}" data-d="-1" aria-label="One pop less" ${j.mine ? '' : 'disabled'}>−</button><b>${many(j.pops, 'pop')}${j.mine < j.pops ? `, ${j.mine} yours` : ''}</b><button id="${k}n${j.id}" data-pops="${j.id}" data-d="1" aria-label="One pop more" ${v.idle ? '' : 'disabled'}>+</button><button id="${k}a${j.id}" data-pops="${j.id}" data-d="99" ${v.idle ? '' : 'disabled'}>All idle</button>${j.by === PL || g.players[j.by].bot ? `<button id="${k}x${j.id}" class="quiet" data-cmd='{"do":"cancel","job":${j.id}}'>Cancel</button>` : ''}</div>`;
   const meter = (j, k) => `<div class="jobbar"><i id="${k}b${j.id}" style="background:${TEAM[j.t]}"></i></div>`;
@@ -129,31 +135,36 @@
     if (sel === null) {
       const swap = `<button id="swap" class="quiet" data-swap="1">${easy ? 'I have a mouse' : "I don't have a mouse"}</button>`, keys = !easy || touch ? '' : `<dl class="keylist">${[['Arrows or WASD', 'move'], ['1 to 9, and 0', 'choose from the list'], ['T', 'buildings or temples'], ['+ and −', 'more or fewer pops'], ['P', 'ping'], ['H', 'home'], ['Z and X', 'zoom'], ['G', 'temple guide'], ['R', 'ready'], ['Esc', 'back to this list']].map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join('')}</dl>`;
       if (v.phase === 'plan') return put('sel', `<h2>${v.players.filter(p => p.team === ME).length > 1 ? 'Plan together' : 'Make your plan'}</h2><p>Your land is outlined in <b>${COLOR[ME]}</b>. Villages with a dashed border are free. Which one will you race to first?</p><p class="dim">${easy ? 'Tap a place to see what it is. Its Ping button shows it to your team.' : 'Scroll or drag to look around the map. Right-click a place to show it to your team.'}</p>${keys}${swap}`);
-      return put('sel', easy ? `<h2>Your team</h2><p>Tap a tile in your area to build there, or a free village to start a road to it.</p><p class="dim">Choose how many pops to send, then tap what they should do.</p>${keys}${swap}` : `<h2>Your team</h2><p>Drag a pop onto a tile in your area to build there, or onto a free village to start a road to it.</p><p class="dim">Grab one on the map or from the idle pops ribbon. Drop more pops on a job to finish it faster, or click a tile to see all its options. Right-click to ping your team.</p>${swap}`);
+      return put('sel', easy ? `<h2>Your team</h2><p>Tap a tile in your area to build there, or a free village to reach it by road and raise your flag.</p><p class="dim">Choose how many pops to send, then tap what they should do.</p>${keys}${swap}` : `<h2>Your team</h2><p>Drag a pop onto a tile in your area to build there, or onto a free village to reach it by road and raise your flag.</p><p class="dim">Grab one on the map or from the idle pops ribbon. Drop more pops on a job to finish it faster, or click a tile to see all its options. Right-click to ping your team.</p>${swap}`);
     }
     const i = sel, m = v.map[i], q = v.at[i], o = v.villages.find(o => o.tile === i), own = v.own[i], p = v.path[i], mine = own === ME, T = G.TERRAIN[m];
     let h = '';
     const where = own < 0 ? 'Nobody controls this area yet.' : mine ? `Your area, part of ${esc(G.nearestVillage(g, ME, i).name)}.` : `${esc(name(own))} controls this area.`;
     const job = v.jobs.find(j => j.tile === i && j.kind !== 'road');
     if (o && o.t === G.FREE) {
-      const c = { do: 'road', tile: i }, r = G.roadLeft(g, ME, i), races = v.jobs.filter(j => j.kind === 'road' && j.tile === i), my = races.find(j => j.t === ME);
-      h = `<h2>${esc(o.name)}</h2><p>A free village. The first team whose road reaches it unites with it and gets its land.</p>`;
-      races.forEach(j => { h += `<div class="race"><b>${j.t === ME ? 'Your road' : esc(name(j.t)) + "'s road"}</b><span id="st${j.id}"></span>${meter(j, 's')}</div>`; if (j === my) h += stepper(j, 's'); });
-      if (!my) h += option('b-road', 'Build a road here', r ? many(r.length, 'tile') : '', c, r ? r.length * G.WORK.road : 0, 'It takes the shortest way');
+      const c = { do: 'road', tile: i }, r = G.roadLeft(g, ME, i), races = v.jobs.filter(j => (j.kind === 'road' || j.kind === 'flag') && j.tile === i), my = races.find(j => j.t === ME), here = G.isJoined(g, ME, i);
+      h = `<h2>${esc(o.name)}</h2><p>A free village. The first team to raise its flag here unites with it and gets its land.</p>`;
+      races.forEach(j => { h += `<div class="race"><b>${j.t === ME ? 'Your' : esc(name(j.t)) + "'s"} ${j.kind}</b><span id="st${j.id}"></span>${meter(j, 's')}</div>`; if (j === my) h += stepper(j, 's'); });
+      if (!my && here) h += option('b-flag', 'Raise your flag', '', { do: 'flag', tile: i }, G.WORK.flag, 'More pops raise it faster');
+      else if (!my) h += option('b-road', 'Build a road here', r ? many(r.length, 'tile') : '', c, r ? r.length * G.WORK.road : 0, 'It takes the shortest way');
+      if (!here && !G.templesOf(g, ME).length) h += '<p class="dim">You also need a temple before you can raise a flag. You can build the road first.</p>';
     } else if (o) {
       h = `<h2>${esc(o.name)}</h2><p>${o.t === ME ? 'Your village' : 'United with ' + esc(name(o.t))}. <b>${o.count}/${G.CAP}</b> buildings.</p><p>${o.god ? `It has a temple to ${G.GODS[o.god].name}.` : 'It has no temple yet.'} A village can have 1 temple.</p>`;
     } else if (job) {
       h = `<h2>${esc(jobName(job))}</h2><p>${job.t === ME ? (v.players.filter(p => p.team === ME).length > 1 ? 'Your team is' : 'Your pops are') + ' building this.' : esc(name(job.t)) + ' is building this.'} <b id="st${job.id}"></b></p>${meter(job, 's')}`; if (job.t === ME) h += stepper(job, 's');
+    } else if (q && q.god) {
+      const k = G.GODS[q.god], ground = G.GROUNDS[k.ground]; h = `<h2>Temple of ${k.name}</h2>${face(q.god)}<p>${k.power}.</p>${k.note ? `<p class="dim">${k.note}</p>` : ''}${q.t === ME && !kindWorks(k.ground) ? `<p><b>It gives no prestige yet.</b> Give a ${ground.name.toLowerCase()} its ${paid(ground.cost)}.</p>` : ''}<p>${where}</p>`;
     } else if (q && G.GROUNDS[q.type]) {
-      const d = G.GROUNDS[q.type];
-      if (q.god) { const k = G.GODS[q.god]; h = `<h2>Temple of ${k.name}</h2>${face(q.god)}<p>${k.power}.</p>${k.note ? `<p class="dim">${k.note}</p>` : ''}<p>${where}</p>`; }
-      else { h = `<h2>${d.name}</h2><p>${q.t === ME ? `${d.gods.some(k => G.hasGod(g, ME, k)) ? `Gives ${1 + twice(q.type)} prestige a year.` : `Makes nothing yet. Your team needs a temple to ${d.gods.map(k => G.GODS[k].name).join(' or ')} first.`} ${v.villages[q.v].god ? esc(v.villages[q.v].name) + ' already has its 1 temple.' : 'Choose a god to build a temple here. The choice is final.'}` : where}</p>`; if (q.t === ME && !v.villages[q.v].god) for (const k of d.gods) h += option('g-' + k, face(k) + G.GODS[k].name, 'Free', { do: 'temple', tile: i, god: k }, G.WORK.temple, G.GODS[k].power + '. ' + (G.GODS[k].note || '')); }
+      const d = G.GROUNDS[q.type], has = d.gods.some(k => G.hasGod(g, ME, k)), names = d.gods.map(k => G.GODS[k].name).join(' or ');
+      h = `<h2>${d.name}</h2><p>${q.t !== ME ? where : q.fed && has ? `It works, and gives ${1 + twice(q.type)} prestige a year.` : `It gives no prestige yet. It needs ${[q.fed ? '' : `its ${paid(d.cost)}`, has ? '' : `a temple to ${names}`].filter(Boolean).join(', and ')}.`}</p>`;
+      if (q.t === ME && !q.fed) h += option('b-supply', 'Give it its items', has ? `+${1 + twice(q.type)} prestige a year` : '', { do: 'supply', tile: i }, 0, 'No pops needed');
+      if (q.t === ME && left(d.gods).length) h += `<p class="dim">With this ground you can build a temple to ${left(d.gods).map(k => G.GODS[k].name).join(' or ')}. Click any empty tile in your area and open Temples.</p>`;
     } else {
       const d = q && G.BUILD[q.type];
       h = `<h2>${d ? d.name : T.name}</h2><p>${d ? (d.res ? q.wait ? 'It brings its food when the storm ends. ' : `It has given its ${d.res}. You can remove it to make room. ` : `Spreads control ${G.influenceRange(g, q.t)} tiles around it. `) : ''}${where}</p>`;
-      const pick = mine && !q ? godsFor(i) : [], temples = pick.length && tab === 'temple';
-      if (pick.length) h += tabs('sel-');
-      if (temples) h += noTemple(i) ? `<p>${noTemple(i)}</p>` : `<p class="dim">The worshipping ground is built with it. The choice is final.</p>` + left(pick).map(k => option('g-' + k, face(k) + G.GODS[k].name, 'With its ' + G.GROUNDS[G.GODS[k].ground].name.toLowerCase(), { do: 'temple', tile: i, god: k }, G.WORK.ground + G.WORK.temple, G.GODS[k].power + '. ' + (G.GODS[k].note || ''))).join('');
+      const both = mine && !q && !job, temples = both && tab === 'temple', others = Object.keys(G.GROUNDS).filter(k => !v.at.some(b => b && b.t === ME && b.type === k));
+      if (both) h += tabs('sel-');
+      if (temples) h += (noTemple(i) ? `<p>${noTemple(i)}</p>` : '<p class="dim">Free, on any empty tile. The choice is final.</p>' + left(godsNow()).map(k => option('g-' + k, face(k) + G.GODS[k].name, 'Free', { do: 'temple', tile: i, god: k }, G.WORK.temple, G.GODS[k].power + '. ' + (G.GODS[k].note || '') + (kindWorks(G.GODS[k].ground) ? '' : ` No prestige until a ${G.GROUNDS[G.GODS[k].ground].name.toLowerCase()} has its items`))).join('')) + (others.length ? `<h3 style="margin-top:14px">Gods that need another ground</h3><dl class="keylist">${others.map(k => `<dt>${G.GROUNDS[k].name}</dt><dd>${G.GROUNDS[k].gods.map(x => G.GODS[x].name).join(', ')}</dd>`).join('')}</dl>` : '');
       else if (mine && !(d && !d.res)) {
         if (!q && G.disc(i, G.BUILDING_RANGE).some(j => v.own[j] < 0)) h += '<p class="dim">Any building here also adds the free land 1 tile around it.</p>';
         for (const k in G.BUILD) { const b = G.BUILD[k]; if (b.on.includes(m) && b.res && !q) h += option('b-' + k, b.name, v.used[i] ? 'Used up' : `+${G.yieldOf(g, ME, k)} ${b.res}`, { do: 'build', type: k, tile: i }, G.WORK.build, ''); }
@@ -161,27 +172,28 @@
           if (m === 'plain') {
             h += option('b-inf', 'Influencer', 'More area', { do: 'build', type: 'influencer', tile: i }, G.WORK.influencer, `Takes control of free land up to ${G.influenceRange(g, ME)} tiles away`);
           }
-          const at = G.nearestVillage(g, ME, i), extra = k => G.GROUNDS[k].gods.some(x => G.hasGod(g, ME, x)) ? `+${1 + twice(k)} prestige a year` : 'Needs its temple';
+          const at = G.nearestVillage(g, ME, i), extra = k => G.GROUNDS[k].gods.some(x => G.hasGod(g, ME, x)) ? `+${1 + twice(k)} prestige a year` : 'Opens 2 temples';
           const fits = Object.keys(G.GROUNDS).filter(k => !/must be/.test(G.check(g, PL, { do: 'ground', type: k, tile: i }).why || ''));
           if (fits.length) h += '<h3 style="margin-top:14px">Worshipping grounds</h3>' + fits.map(k => option('b-' + k, G.GROUNDS[k].name, extra(k), { do: 'ground', type: k, tile: i }, G.WORK.ground, 'For ' + G.GROUNDS[k].gods.map(x => G.GODS[x].name).join(' or '))).join('');
         }
       } else if (!q && !mine && own < 0) h += '<p class="dim">Finish a building right next to this land to control it, or place an influencer nearby.</p>';
-      if (q && q.t === ME && d && d.res) h += `<button id="rm" class="quiet" data-cmd='{"do":"remove","tile":${i}}'>Remove this building for 2 wood</button>`;
+      if (q && q.t === ME && d && d.res) h += `<button id="rm" class="quiet" data-cmd='{"do":"remove","tile":${i}}'>Remove this building</button>`;
     }
-    if (!q && !o && !job && !(tab === 'temple' && mine && godsFor(i).length)) {
+    if (!q && !o && !job && !(tab === 'temple' && mine)) {
       if (p >= 0 && p !== ME) h += option('b-take', `Take over ${esc(name(p))}'s road`, '', { do: 'take', tile: i }, G.WORK.road, '', mine);
       else if (p === ME) h += '<p>Your road runs here.</p>';
       else { const r = v.jobs.some(j => j.t === ME && j.kind === 'road' && j.tile === i) ? null : G.roadLeft(g, ME, i); if (r) h += option('b-road', 'Build a road to here', many(r.length, 'tile'), { do: 'road', tile: i }, r.length * G.WORK.road, '', false); }
     }
-    if (easy) h = h.replace('</h2>', `</h2><div class="hand"><button id="pingb" data-ping="${i}">Ping here</button>${h.includes('class="act') ? `<span class="step"><button id="cm" data-crew="-1" aria-label="Send one pop less" ${sending() < 2 ? 'disabled' : ''}>−</button><b>${v.idle ? 'Send ' + many(sending(), 'pop') : 'No idle pops'}</b><button id="cn" data-crew="1" aria-label="Send one pop more" ${sending() >= v.idle ? 'disabled' : ''}>+</button></span>` : ''}</div>`);
+    if (easy) h = h.replace('</h2>', `</h2><div class="hand"><button id="pingb" data-ping="${i}">Ping here</button>${/data-cmd='\{"do":"(build|ground|temple|road|flag|take)"/.test(h) ? `<span class="step"><button id="cm" data-crew="-1" aria-label="Send one pop less" ${sending() < 2 ? 'disabled' : ''}>−</button><b>${v.idle ? 'Send ' + many(sending(), 'pop') : 'No idle pops'}</b><button id="cn" data-crew="1" aria-label="Send one pop more" ${sending() >= v.idle ? 'disabled' : ''}>+</button></span>` : ''}</div>`);
     put('sel', h); live('s');
   }
   function drawSide() {
     const mine = v.villages.filter(o => o.t === ME), jobs = v.jobs.filter(j => j.t === ME), me = v.teams.find(o => o.id === ME);
     put('work', `<h2>Your pops: ${v.idle} idle of ${v.pops}</h2>${jobs.length ? jobs.map(j => `<div class="job" data-job="${j.id}"><button id="wg${j.id}" class="quiet" data-go="${j.tile}">${esc(jobName(j))}</button><span id="wt${j.id}"></span>${meter(j, 'w')}${stepper(j, 'w')}</div>`).join('') : `<p class="dim">Nobody is working. ${easy ? 'Tap a tile' : 'Drag a pop onto the map'} to start something.</p>`}`); live('w');
+    const hungry = v.at.map((b, i) => b && b.t === ME && G.GROUNDS[b.type] && !b.fed ? i : -1).filter(i => i >= 0);
     const near = v.villages.filter(o => o.t === G.FREE).map(o => [Math.min(...mine.map(m => G.dist(m.tile, o.tile))), o]).sort((a, b) => a[0] - b[0]).slice(0, 3);
     const bare = mine.filter(o => !o.god).length;
-    put('cities', `<h2>${many(mine.length, 'village')}, ${many(G.templesOf(g, ME).length, 'temple')}, ${many(G.groundsOf(g, ME).length, 'ground')}</h2><p>You get <b>${me.rate} prestige a year</b>.</p>${mine.map(o => `<button id="c${o.id}" class="city" data-go="${o.tile}"><b>${o.god ? face(o.god) : ''}${esc(o.name)}</b><em>${o.count}/${G.CAP}</em><small>${o.god ? 'Temple of ' + G.GODS[o.god].name : 'No temple yet'}</small></button>`).join('')}${bare ? '<p class="dim">To build a temple, pick a tile and open Temples. Its worshipping ground comes with it: on water, on the coast or on open land.</p>' : ''}${near.length ? '<h3 style="margin-top:12px">Nearest free villages</h3>' + near.map(([, o]) => `<button id="f${o.id}" class="city" data-go="${o.tile}"><b>${esc(o.name)}</b><small>Click to race for it</small></button>`).join('') : ''}`);
+    put('cities', `<h2>${many(mine.length, 'village')}, ${many(G.templesOf(g, ME).length, 'temple')}, ${many(G.groundsOf(g, ME).length, 'ground')}</h2><p>You get <b>${me.rate} prestige a year</b>.</p>${mine.map(o => `<button id="c${o.id}" class="city" data-go="${o.tile}"><b>${o.god ? face(o.god) : ''}${esc(o.name)}</b><em>${o.count}/${G.CAP}</em><small>${o.god ? 'Temple of ' + G.GODS[o.god].name : 'No temple yet'}</small></button>`).join('')}${bare ? '<p class="dim">To build a temple, first build a worshipping ground. Then click any empty tile in your area and open Temples.</p>' : ''}${hungry.length ? '<h3 style="margin-top:12px">Grounds without their items</h3>' + hungry.slice(0, 4).map(i => `<button id="hg${i}" class="city" data-go="${i}"><b>${G.GROUNDS[v.at[i].type].name}</b><small>Needs ${paid(G.GROUNDS[v.at[i].type].cost)}</small></button>`).join('') : ''}${near.length ? '<h3 style="margin-top:12px">Nearest free villages</h3>' + near.map(([, o]) => `<button id="f${o.id}" class="city" data-go="${o.tile}"><b>${esc(o.name)}</b><small>Click to race for it</small></button>`).join('') : ''}`);
     const crew = v.players.filter(p => p.team === ME), alone = crew.length === 1, mates = crew.filter(p => p.bot).map(p => p.name), pals = crew.filter(p => !p.bot && p.id !== PL).map(p => p.name), o = v.orders;
     $('team').hidden = alone; put('team', `<h2>${esc([...pals, ...mates].join(' and '))}</h2>${pals.length ? `<p>You share villages and items with ${esc(pals.join(' and '))}.</p>` : ''}<p>The team has 8 pops: ${v.players.filter(p => p.team === ME && p.pops).map(p => `${p.id === PL ? 'you' : esc(p.name)} ${p.pops}`).join(', ')}.</p>${!mates.length ? '' : `<p>${pals.length ? `<b>${esc(mates.join(' and '))}:</b> ` : ''}${{ free: 'They start buildings with their own pops, and help on your jobs.', help: 'They start nothing new. Their pops join jobs already under way.', stop: 'They lend you all their pops.' }[o]}</p><div class="seg" role="group" aria-label="Orders for your bots">${[['free', 'Build'], ['help', 'Help me'], ['stop', 'Lend me']].map(([k, n]) => `<button id="o-${k}" data-cmd='{"do":"orders","to":"${k}"}' aria-pressed="${o === k}">${n}</button>`).join('')}</div>`}`);
     const talk = pals.length > 0 && v.phase !== 'end'; $('quick').hidden = !talk; put('quick', talk ? `<h2>Tell your team</h2><div class="quick">${G.QUICK.map((t, n) => `<button id="q${n}" data-say="${n}">${t}</button>`).join('')}</div>` : '');
@@ -237,12 +249,12 @@
     const m = v.map[i], q = v.at[i], o = v.villages.find(o => o.tile === i), p = v.path[i], mine = v.own[i] === ME, list = [];
     const add = (name, gain, cmd, art) => { const r = G.check(g, PL, cmd); list.push({ name, gain, cmd, art, ok: r.ok, why: r.why, cost: r.cost }); };
     const road = () => { const r = G.roadLeft(g, ME, i); if (r && r.length) add('Road', many(r.length, 'tile'), { do: 'road', tile: i }); };
-    if (o) { if (o.t === G.FREE) road(); return list; }
-    if (q) { if (q.t === ME && G.GROUNDS[q.type] && !q.god && !v.villages[q.v].god) for (const k of G.GROUNDS[q.type].gods) add(G.GODS[k].name, G.GODS[k].power, { do: 'temple', tile: i, god: k }, 't-' + k); return list; }
+    if (o) { if (o.t === G.FREE) { if (G.isJoined(g, ME, i)) add('Raise your flag', '', { do: 'flag', tile: i }); else road(); } return list; }
+    if (q) return list;
     if (mine) {
       for (const k in G.BUILD) { const b = G.BUILD[k]; if (b.on.includes(m)) add(b.name, b.res ? `+${G.yieldOf(g, ME, k)} ${b.res}` : 'More area', { do: 'build', type: k, tile: i }, `b-${k}-art`); }
-      for (const k in G.GROUNDS) { const c = { do: 'ground', type: k, tile: i }; if (!/must be/.test(G.check(g, PL, c).why || '')) add(G.GROUNDS[k].name, 'Worshipping ground', c, `b-${k}-art`); }
-      for (const k of left(godsFor(i))) add(G.GODS[k].name, G.GODS[k].power, { do: 'temple', tile: i, god: k }, 't-' + k);
+      for (const k in G.GROUNDS) { const c = { do: 'ground', type: k, tile: i }; if (!/must be/.test(G.check(g, PL, c).why || '')) add(G.GROUNDS[k].name, G.check(g, PL, c).later ? `Works later, with ${paid(G.GROUNDS[k].cost)}` : 'Worshipping ground', c, `b-${k}-art`); }
+      for (const k of left(godsNow())) add(G.GODS[k].name, G.GODS[k].power, { do: 'temple', tile: i, god: k }, 't-' + k);
       if (p >= 0 && p !== ME) add('Take over road', '', { do: 'take', tile: i });
     }
     if (p < 0) road();
@@ -254,7 +266,7 @@
     const el = document.elementFromPoint(x, y); if (!el) return {};
     const row = el.closest('[data-job]'), btn = el.closest('[data-cmd]'), join = j => j.id === held.job ? {} : { text: 'Help: ' + jobName(j), run: () => { const n = v.jobs.find(o => o.id === j.id)?.mine; if (n !== undefined) send({ do: 'pops', job: j.id, n: n + 1 }); } };
     if (row) { const j = v.jobs.find(j => j.id === +row.dataset.job); return j ? join(j) : {}; }
-    if (btn) { const c = JSON.parse(btn.dataset.cmd); return /^(build|ground|temple|road|take)$/.test(c.do) ? { text: 'Start this', run: () => { if (send({ ...c, pops: 1 + (camp && btn.closest('#menu') ? camp.n : 0) })) { camp = null; draw(); } } } : {}; }
+    if (btn) { const c = JSON.parse(btn.dataset.cmd); return /^(build|ground|temple|road|flag|take)$/.test(c.do) ? { text: 'Start this', run: () => { if (send({ ...c, pops: 1 + (camp && btn.closest('#menu') ? camp.n : 0) })) { camp = null; draw(); } } } : {}; }
     if (el.closest('#menu') && camp) return { text: 'Wait here too', run: () => { camp.n++; draw(); } };
     if (el.closest('#popbox')) return { text: 'Rest', run: () => {} };
     if (!el.closest('#map')) return {};
@@ -262,8 +274,8 @@
     const o = v.villages.find(o => o.tile === i), j = jobOn(i); if (o && o.t === ME && held.job) return { tile: i, text: 'Rest', run: () => {} };
     if (j) return { tile: i, ...join(j) };
     const a = acts(i), ok = a.filter(a => a.ok); if (!ok.length) return { tile: i, bad: true, text: a[0]?.why || (o && o.t === ME || v.at[i] ? '' : 'Nothing to do here') };
-    if (o) return { tile: i, text: 'Road to ' + o.name, run: () => send({ ...ok[0].cmd, pops: 1 }) };
-    return { tile: i, text: camp && camp.tile === i ? 'Wait here too' : v.at[i] ? 'Choose a temple' : 'Choose what to build', run: () => { camp = camp && camp.tile === i ? { tile: i, n: camp.n + 1 } : (tab = 'build', { tile: i, n: 1 }); draw(); } };
+    if (o) return { tile: i, text: (ok[0].cmd.do === 'flag' ? 'Raise your flag over ' : 'Road to ') + o.name, run: () => send({ ...ok[0].cmd, pops: 1 }) };
+    return { tile: i, text: camp && camp.tile === i ? 'Wait here too' : 'Choose what to build', run: () => { camp = camp && camp.tile === i ? { tile: i, n: camp.n + 1 } : (tab = 'build', { tile: i, n: 1 }); draw(); } };
   }
   const tileAt = (cx, cy) => { const r = $('map').getBoundingClientRect(), x = Math.floor((cx - r.left) / r.width * W), y = Math.floor((cy - r.top) / r.height * H); return x >= 0 && y >= 0 && x < W && y < H ? y * W + x : -1; };
   function popAt(cx, cy, touch) {
@@ -272,7 +284,7 @@
   }
   function drawMenu() {
     $('menu').hidden = !camp; if (!camp) return;
-    const all = acts(camp.tile), both = !v.at[camp.tile] && v.own[camp.tile] === ME && godsFor(camp.tile).length > 0, list = both ? all.filter(a => (a.cmd.do === 'temple') === (tab === 'temple')) : all, none = both && tab === 'temple' && noTemple(camp.tile);
+    const all = acts(camp.tile), both = !v.at[camp.tile] && v.own[camp.tile] === ME, list = both ? all.filter(a => (a.cmd.do === 'temple') === (tab === 'temple')) : all, none = both && tab === 'temple' && noTemple(camp.tile);
     put('menu', `<h2><span>${many(camp.n, 'pop')} ready</span><button id="mx" data-leave="1" aria-label="Send the pops back">×</button></h2>${both ? tabs('menu-') : ''}${none ? `<p>${none}</p>` : ''}<div>${(none ? [] : list).map((a, k) => `<button id="mb${k}" data-cmd='${JSON.stringify({ ...a.cmd, pops: camp.n })}' aria-disabled="${!a.ok}"><svg viewBox="${a.art && a.art[0] === 't' ? '-8 -22 220 220' : '-8 -14 120 120'}" aria-hidden="true">${a.art ? `<use href="#${a.art}" style="--t:${TEAM[ME]}"/>` : `<path d="M-2 78L40 50L62 62L106 22" fill="none" stroke="${A.INK}" stroke-width="32"/><path d="M-2 78L40 50L62 62L106 22" fill="none" stroke="#dcc08a" stroke-width="22"/>`}</svg><b>${a.name}</b>${a.cost && Object.keys(a.cost).length ? cost(a.cost) : ''}<small>${a.ok ? a.gain : esc(a.why)}</small></button>`).join('')}</div>`);
     place();
   }
@@ -374,7 +386,7 @@
   };
   function begin(game) { if (!net) ME = PL = 0; document.documentElement.style.setProperty('--me', TEAM[ME]); setEasy(easy); heard = []; put('said', ''); $('pings').innerHTML = ''; landKey = ''; g = game; held = camp = null; sel = null; acc = 0; ended = false; lastFeed = 1e9; $('board')._s = ''; $('start').hidden = true; $('game').hidden = false; scrollTo(0, 0); draw(); lastFeed = g.feedN; setZoom($('scroll').clientWidth < 500 ? 50 : 64, home()); }
   $('setup').addEventListener('submit', e => { e.preventDefault(); const f = n => document.querySelector(`[name=${n}]:checked`).value; begin(G.createGame({ seed: (Math.random() * 2 ** 31) | 0, size: +f('size'), teams: +f('teams'), level: f('level'), map: f('map'), name: $('vname').value.trim() || 'Ithaca' })); });
-  const saved = () => store(s => { const x = JSON.parse(s.getItem(SAVE)); return x && x.v === 10 ? x : null; });
+  const saved = () => store(s => { const x = JSON.parse(s.getItem(SAVE)); return x && x.v === 11 ? x : null; });
   const sizes = () => { $('sizetip').textContent = { 1: 'Just you, with all 8 pops.', 2: 'You and 1 bot, with 4 pops each.', 3: 'You and 2 bots. You get 3 pops, and they get 3 and 2.' }[document.querySelector('[name=size]:checked').value]; }; sizes(); $('setup').addEventListener('change', sizes);
   $('resume').addEventListener('click', () => { const s = saved(); if (s) begin(s); });
   setInterval(() => {
@@ -395,6 +407,6 @@
     setTimeout(slice, 60);
   }
   $('tick').innerHTML = tick(); $('resume').hidden = !saved();
-  const hot = window.claude?.hot; hot?.snapshot?.(() => net ? {} : { g }); hot?.ready?.(d => { if (d?.g?.v === 10 && d.g.phase !== 'end') begin(d.g); });
+  const hot = window.claude?.hot; hot?.snapshot?.(() => net ? {} : { g }); hot?.ready?.(d => { if (d?.g?.v === 11 && d.g.phase !== 'end') begin(d.g); });
   window.__test = { hold: on => { still = on; }, game: () => g, skip: n => { while (n-- && g.phase !== 'end') G.tick(g); draw(); }, draw, pick: pickTile, go: goTo };
 }
