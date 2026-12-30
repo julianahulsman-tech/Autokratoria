@@ -202,7 +202,8 @@
     put('cities', `<h2>${many(mine.length, 'village')}, ${many(G.templesOf(g, ME).length, 'temple')}, ${many(G.groundsOf(g, ME).length, 'ground')}</h2><p>You get <b>${me.rate} prestige a year</b>.</p>${mine.map(o => `<button id="c${o.id}" class="city" data-go="${o.tile}"><b>${o.god ? face(o.god) : ''}${esc(o.name)}</b><em>${o.count}/${G.CAP}</em><small>${o.god ? 'Temple of ' + G.GODS[o.god].name : 'No temple yet'}</small></button>`).join('')}${bare ? '<p class="dim">To build a temple, first build a worshipping ground. Then click any empty land tile in your area and open Temples.</p>' : ''}${hungry.length ? '<h3 style="margin-top:12px">Grounds without their items</h3>' + hungry.slice(0, 4).map(i => `<button id="hg${i}" class="city" data-go="${i}"><b>${G.GROUNDS[v.at[i].type].name}</b><small>Needs ${paid(G.GROUNDS[v.at[i].type].cost)}</small></button>`).join('') : ''}${near.length ? '<h3 style="margin-top:12px">Nearest free villages</h3>' + near.map(([, o]) => `<button id="f${o.id}" class="city" data-go="${o.tile}"><b>${esc(o.name)}</b><small>Click to race for it</small></button>`).join('') : ''}`);
     const crew = v.players.filter(p => p.team === ME), alone = crew.length === 1, mates = crew.filter(p => p.bot).map(p => p.name), pals = crew.filter(p => !p.bot && p.id !== PL).map(p => p.name), o = v.orders;
     $('team').hidden = alone; put('team', `<h2>${esc([...pals, ...mates].join(' and '))}</h2>${pals.length ? `<p>You share villages and items with ${esc(pals.join(' and '))}.</p>` : ''}<p>The team has 8 pops: ${v.players.filter(p => p.team === ME && p.pops).map(p => `${p.id === PL ? 'you' : esc(p.name)} ${p.pops}`).join(', ')}.</p>${!mates.length ? '' : `<p>${pals.length ? `<b>${esc(mates.join(' and '))}:</b> ` : ''}${{ free: 'They start buildings with their own pops, and help on your jobs.', help: 'They start nothing new. Their pops join jobs already under way.', stop: 'They lend you all their pops.' }[o]}</p><div class="seg" role="group" aria-label="Orders for your bots">${[['free', 'Build'], ['help', 'Help me'], ['stop', 'Lend me']].map(([k, n]) => `<button id="o-${k}" data-cmd='{"do":"orders","to":"${k}"}' aria-pressed="${o === k}">${n}</button>`).join('')}</div>`}`);
-    const talk = pals.length > 0 && v.phase !== 'end'; $('quick').hidden = !talk; put('quick', talk ? `<h2>Tell your team</h2><div class="quick">${G.QUICK.map((t, n) => `<button id="q${n}" data-say="${n}">${t}</button>`).join('')}</div>` : '');
+    const chat = pals.length > 0 && v.phase !== 'end', voice = !talk || !pals.length ? '' : `<h2>Talk to your team</h2>${talk.in ? `<p>You are in <b>${esc(talk.name)}</b>. Only your team can hear you there.</p><a class="btn" id="vopen" href="${esc(talk.url)}" target="_blank" rel="noopener">Open the voice channel</a>` : `<p>1. <a id="vjoin" href="${esc(talk.invite)}" target="_blank" rel="noopener">Join the Discord server</a></p><p>2. Type this there. It is only for you:</p><p><b>/team ${esc(talk.code)}</b> <button id="vcopy" data-copy="${esc(talk.code)}">Copy code</button></p>`}`;
+    $('quick').hidden = !chat && !voice; put('quick', voice + (chat ? `<h2>Tell your team</h2><div class="quick">${G.QUICK.map((t, n) => `<button id="q${n}" data-say="${n}">${t}</button>`).join('')}</div>` : ''));
     put('feed', v.feed.slice().reverse().map(f => `<li><b>${f.year}</b><span>${esc(f.text)}</span></li>`).join(''));
   }
   function drawTop() {
@@ -235,7 +236,7 @@
   }
 
   // ---- pings and quick messages. They are not part of the match: they show for some seconds and are gone.
-  let heard = [], heardN = 0, mineAt = [];
+  let heard = [], heardN = 0, mineAt = [], talk = null; // talk: this team's Discord channel, in an online match
   const drawSaid = () => put('said', heard.map(m => m.tile === undefined ? `<span><b>${esc(m.who)}:</b> ${G.QUICK[m.n]}</span>` : `<button id="look${m.id}" data-look="${m.tile}"><b>${esc(m.who)}:</b> look here, near ${esc(m.near)}</button>`).join(''));
   function hear(m) {
     if (!g || !v) return; const p = g.players[m.seat]; if (!p || (m.tile === undefined && !G.QUICK[m.n])) return;
@@ -368,7 +369,7 @@
   });
   document.addEventListener('change', e => { if (e.target.matches('[data-nomouse]')) setEasy(e.target.checked); });
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-cmd],[data-go],[data-pops],[data-shut],[data-again],[data-leave],[data-guide],[data-leaveguide],[data-ping],[data-crew],[data-say],[data-look],[data-swap],[data-tab],[data-result],[data-exit]'); if (!t) return; const d = t.dataset;
+    const t = e.target.closest('[data-cmd],[data-go],[data-pops],[data-shut],[data-again],[data-leave],[data-guide],[data-leaveguide],[data-ping],[data-crew],[data-say],[data-look],[data-swap],[data-tab],[data-result],[data-exit],[data-copy]'); if (!t) return; const d = t.dataset;
     if (d.guide) { if (!$('guide').open) $('guide').showModal(); drawGuide(); $('gbody').scrollTop = 0; }
     else if (d.ping) tell({ tile: +d.ping }); else if (d.say) tell({ n: +d.say }); else if (d.look) goTo(+d.look); else if (d.swap) setEasy(!easy);
     else if (d.crew) { crew = Math.max(1, Math.min(v.idle, sending() + +d.crew)); draw(); }
@@ -379,6 +380,7 @@
     else if (d.pops) { const j = v.jobs.find(j => j.id === +d.pops); if (j) send({ do: 'pops', tile: j.tile, kind: j.kind, n: Math.max(0, j.mine + Math.min(+d.d, v.idle)) }); }
     else if (d.go) { goTo(+d.go); pickTile(+d.go); }
     else if (d.result) finish();
+    else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => toast('Code copied'), () => toast('Type the code ' + d.copy));
     else if (d.exit === 'ask') open(`<div class="card ask"><h2 id="dlgt">Leave this match?</h2><p>${v.phase === 'end' ? 'The match is over.' : net ? 'A bot takes over your pops, and you cannot come back to this match.' : 'It is saved. You can go on later with "Resume saved match".'}</p><div class="row"><button class="go" data-exit="yes">Leave</button><button data-shut="1">Stay</button></div></div>`);
     else if (d.exit) { if (net) net.leave(); else { if (v.phase !== 'end') store(s => s.setItem(SAVE, JSON.stringify(g))); shut(); } }
     else if (d.shut) dlg.close();
@@ -389,9 +391,9 @@
   $('sun').innerHTML = A.sun; $('book').firstChild.innerHTML = A.icon.book; $('hide').onclick = () => panels($('game').classList.contains('shut'));
 
   // ---- running the match
-  const shut = () => { if (dlg.open) dlg.close(); g = v = null; net = null; ME = PL = 0; held = camp = null; $('menu').hidden = true; $('game').hidden = true; $('start').hidden = false; $('resume').hidden = !saved(); };
+  const shut = () => { if (dlg.open) dlg.close(); g = v = null; net = null; ME = PL = 0; held = camp = talk = null; $('menu').hidden = true; $('game').hidden = true; $('start').hidden = false; $('resume').hidden = !saved(); };
   // For online.js: start or refresh a match that lives on the server.
-  window.Table = { heard: hear, tick, pressing, over: () => !!g && g.phase === 'end',
+  window.Table = { heard: hear, voice(m) { talk = m; if (g) draw(); }, tick, pressing, over: () => !!g && g.phase === 'end',
     start(game, team, seat, link) { if (dlg.open) dlg.close(); ME = team; PL = seat; net = link; begin(game); }, shut, toast, esc, TEAM,
     update(d) { if (!g || !net) return; Object.assign(g, d); draw(); }, playing: () => !!g,
   };

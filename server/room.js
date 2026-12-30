@@ -2,13 +2,14 @@
 // It knows nothing about Cloudflare. The outside gives it io = { send(conn, text), close(conn, why), save(data), random() }.
 const Game = require('../engine.js');
 const MOST = 3; // players in a team
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no letters that look alike
 const TEAMS = ['Ithaca', 'Corinth', 'Rhodes'], GRACE = 8, HOLD = 30e3; // seconds before a bot stands in for a lost player, and how long the lobby keeps their place
 const clean = (s, n, or) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '') || or;
 const OPTIONS = { map: Object.keys(Game.MAPS), teams: [2, 3], level: Object.keys(Game.BOTS) };
 
 class Room {
   constructor(io, code, saved) {
-    this.io = io; this.conns = new Map(); this.sent = [{}, {}, {}]; this.said = new Map();
+    this.io = io; this.conns = new Map(); this.sent = [{}, {}, {}]; this.said = new Map(); this.talk = Promise.resolve();
     this.d = saved || { code, set: { map: 'great', teams: 3, level: 'normal' }, names: TEAMS.slice(), people: [], host: 0, nextId: 1, game: null };
   }
   get running() { return !!this.d.game && this.d.game.phase !== 'end'; }
@@ -31,7 +32,7 @@ class Room {
     if (!d.game) { p.name = clean(m.name, 14, 'Player'); if (!p.on && this.crew.filter(q => q !== p && q.team === p.team).length >= MOST) p.team = this.space(p); }
     p.on = true; p.away = 0; this.conns.set(conn, p.id);
     if (d.game && p.seat !== null) d.game.players[p.seat].bot = false;
-    this.say(conn, { t: 'hi', token: p.token, you: p.id }); this.lobby(); if (d.game) this.state(conn, p); this.io.save();
+    this.say(conn, { t: 'hi', token: p.token, you: p.id }); this.lobby(); if (d.game) { this.state(conn, p); this.voice(p); } this.io.save();
   }
   refuse(conn, why) { this.say(conn, { t: 'bye', why }); this.io.close(conn, why); }
   leave(conn) { // the connection ended
@@ -47,8 +48,8 @@ class Room {
     const d = this.d, p = d.people.find(p => p.id === this.conns.get(conn)); if (!p) return; const boss = p.id === this.host;
     if (m.t === 'cmd') return this.act(conn, p, m.c);
     if (m.t === 'say') return this.pass(conn, p, m);
-    if (m.t === 'again') { if (!boss || !d.game || this.running) return; d.game = null; d.people = this.crew; d.people.forEach(p => p.seat = null); this.lobby(); return this.io.save(); }
-    if (m.t === 'quit') { d.people = d.people.filter(q => q !== p); if (d.game && p.seat !== null) this.standIn(p); this.conns.delete(conn); this.io.close(conn, ''); this.lobby(); return this.io.save(); }
+    if (m.t === 'again') { if (!boss || !d.game || this.running) return; this.hush(); d.game = null; d.people = this.crew; d.people.forEach(p => p.seat = null); this.lobby(); return this.io.save(); }
+    if (m.t === 'quit') { d.people = d.people.filter(q => q !== p); if (d.game && p.seat !== null) this.standIn(p); this.unlink(p); this.conns.delete(conn); this.io.close(conn, ''); this.lobby(); return this.io.save(); }
     if (d.game) return;
     if (m.t === 'team') { if (!Number.isInteger(m.to) || m.to < 0 || m.to >= d.set.teams) return; if (this.crew.filter(q => q !== p && q.team === m.to).length >= MOST) return this.no(conn, 'That team is full'); p.team = m.to; }
     else if (m.t === 'rename') { const name = clean(m.name, 14, TEAMS[p.team]); if (d.names.some((n, t) => t !== p.team && n.toLowerCase() === name.toLowerCase())) return this.no(conn, 'Another team has that name'); d.names[p.team] = name; }
@@ -76,8 +77,29 @@ class Room {
     const size = Math.max(...seats.map(l => l.length)); let n = 0; for (const l of seats) { l.forEach((p, k) => p.seat = n + k); n += l.length || size; } // bot teams are as big as the biggest team of people
     d.game = Game.createGame({ seed: parseInt(this.io.random().slice(0, 8), 16) | 0, map: s.map, size, teams: s.teams, level: s.level, names: d.names, seats: seats.map(l => l.map(p => ({ name: p.name }))) });
     this.lobby(); for (const [c, id] of this.conns) this.state(c, d.people.find(p => p.id === id));
-    for (const { p } of moved) for (const [c, id] of this.conns) if (id === p.id) this.no(c, `You moved to ${d.names[p.team]} to keep the teams even`); this.io.save();
+    for (const { p } of moved) for (const [c, id] of this.conns) if (id === p.id) this.no(c, `You moved to ${d.names[p.team]} to keep the teams even`); this.io.save(); this.speak();
   }
+
+  // ---- team voice. io.voice = { open, close, give, take } talks to Discord. Without it a room works the same, only without voice.
+  speak() { // a role and a locked channel for every team with at least two people
+    const d = this.d, game = d.game, v = this.io.voice, crew = t => d.people.filter(p => p.team === t && p.seat !== null); if (!v) return;
+    const teams = d.names.slice(0, d.set.teams).map((name, team) => ({ team, name })).filter(o => crew(o.team).length > 1); if (!teams.length) return;
+    for (const p of d.people) { p.user = null; p.key = this.io.random().slice(0, 12).match(/../g).map(h => LETTERS[parseInt(h, 16) % LETTERS.length]).join(''); }
+    this.talk = this.talk.then(async () => { const made = await v.open(d.code, teams); if (d.game !== game) return v.close(made); d.voice = made; this.io.save(); d.people.forEach(p => this.voice(p)); }).catch(e => console.log('voice: ' + e.message));
+  }
+  hush() { // removes the roles and channels. What could not be removed stays on the list for the next try
+    const d = this.d, v = this.io.voice; if (d.voice) { (d.old = d.old || []).push(d.voice); d.voice = null; } if (!v) return this.talk;
+    return this.talk = this.talk.then(async () => { while (d.old && d.old.length) { await v.close(d.old[0]); d.old.shift(); } this.io.save(); }).catch(e => console.log('voice: ' + e.message));
+  }
+  voiceOf(p) { return p && p.seat !== null && this.d.voice && this.d.voice.teams.find(o => o.team === p.team); }
+  voice(p) { const o = this.voiceOf(p); if (o) for (const [c, id] of this.conns) if (id === p.id) this.say(c, { t: 'voice', name: o.name, url: o.url, invite: this.d.voice.invite, code: `${this.d.code}-${p.key}`, in: !!p.user }); }
+  async link(user, key) { // somebody typed /team on Discord. Gives back the answer they see there
+    const d = this.d, p = d.people.find(p => p.key && p.key === key), o = this.voiceOf(p); if (!o) return 'That code does not work. Look in the game for your own code.';
+    if (p.user && p.user !== user) return 'Somebody already used that code.'; if (d.people.some(q => q !== p && q.user === user)) return 'You are already in this match with another code.';
+    p.user = user; try { await this.io.voice.give(user, o.role); } catch (e) { p.user = null; console.log('voice: ' + e.message); return 'Discord did not let me do that. Try again in a moment.'; }
+    this.io.save(); this.voice(p); return `You are in **${o.name}**. Your team talks in <#${o.channel}>`;
+  }
+  unlink(p) { const o = this.voiceOf(p); if (o && p.user) this.talk = this.talk.then(() => this.io.voice.take(p.user, o.role)).catch(e => console.log('voice: ' + e.message)); }
   act(conn, p, c) {
     const g = this.d.game; if (!g || p.seat === null || !c || typeof c !== 'object' || Array.isArray(c)) return; let r; try { r = Game.command(g, p.seat, c); } catch { r = { ok: false, why: 'That is not possible' }; }
     if (r.ok) this.spread(); else { this.no(conn, r.why); this.state(conn, p); }

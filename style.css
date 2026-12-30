@@ -78,3 +78,4 @@ dialog{border:0;background:none;color:var(--ink);padding:44px 30px 34px;width:mi
 @media(max-width:400px){.seg label{padding:8px 5px;font-size:15px}#maps label span{display:none}#maps label b{padding-bottom:7px}}
 
 #endb{display:contents}.card.ask{padding:26px 30px;text-align:center;max-width:440px}.card.ask h2{margin:0 0 8px}
+#quick a{color:inherit;font-weight:700}#quick h2:not(:first-child){margin-top:14px}#quick a.btn{display:block;text-align:center;padding:10px;border:2.5px solid var(--ink);border-radius:8px;background:#fffdf0}

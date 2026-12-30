@@ -34,7 +34,7 @@
       if (m.t === 'hi') { you = m.you; if (tries) T.toast('You are back in the match'); tries = 0; save({ code: c, token: m.token }); history.replaceState(null, '', '#' + c); }
       else if (m.t === 'room') { room = m; if (!m.live) { if (T.playing()) T.shut(); lobby(); } else if (!T.playing()) box.hidden = true; const b = $('endb'); if (b) b.innerHTML = link.endButton(); if (!m.live && m.people.some(p => !p.on)) setTimeout(() => { if (room === m && !T.playing()) { m.people = m.people.filter(p => p.on); lobby(); } }, 31e3); }
       else if (m.t === 'game') { if (m.full && !T.playing()) T.start(m.d, m.team, m.seat, link); else T.update(m.d); }
-      else if (m.t === 'say') T.heard(m); else if (m.t === 'no') { T.toast(m.why); if (room && !room.live && !T.playing()) { box._h = ''; lobby(); } } else if (m.t === 'bye') refused = m.why;
+      else if (m.t === 'voice') T.voice(m); else if (m.t === 'say') T.heard(m); else if (m.t === 'no') { T.toast(m.why); if (room && !room.live && !T.playing()) { box._h = ''; lobby(); } } else if (m.t === 'bye') refused = m.why;
     };
     s.onclose = e => {
       if (s !== ws) return; ws = null; if (!wanted) return;

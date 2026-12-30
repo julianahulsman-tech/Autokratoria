@@ -5,6 +5,9 @@
   "compatibility_date": "2026-09-01",
   "assets": { "directory": "." },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }] },
+  // Team voice on Discord. None of these are secret. The token is: npx wrangler secret put DISCORD_TOKEN
+  // DISCORD_KEY is the "Public Key" of the bot. Without the key and the token the game works as usual, without voice.
+  "vars": { "DISCORD_GUILD": "1587910301943074922", "DISCORD_APP": "1587914438470533304", "DISCORD_LOBBY": "1587910302958231694", "DISCORD_KEY": "" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
   "ratelimits": [{ "name": "NEW_ROOMS", "namespace_id": "1501", "simple": { "limit": 10, "period": 60 } }]
 }
