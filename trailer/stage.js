@@ -14,7 +14,9 @@ const tint = (s, c) => s.replace(/var\(--t(,[^)]*)?\)/g, c);
 export const S = {}; const jobs = [];
 // name, picture, its frame in picture units, where the ground is, pixels per unit
 const add = (name, svg, [x, y, w, h], base, res) => jobs.push({ name, svg, x, y, w, h, base, res });
-Object.keys(A.COL).forEach(k => add(k, X.temple(k), [-14, -30, 230, 232], 186, 4.4));
+// Gods have two pictures: from the front, and (m-) from above, as in the game.
+Object.keys(A.COL).forEach(k => { const f = X.ink(A.front[k]()); add(k, () => X.paints() + f, [-14, -34, 230, 220], 177, 4); const m = X.temple(k); add('m-' + k, () => X.paints() + m, [-14, -44, 230, 232], 158, 1.7); });
+Object.entries(A.props).forEach(([k, [s, box, base, res]]) => { const m = X.ink(s); add(k, () => X.paints() + m, box, base, res); });
 Object.keys(A.B).forEach(k => add(k, tint(A.B[k](), TEAM[0]), [-14, -34, 128, 138], 88, 4));
 TEAM.forEach((c, t) => { add('village' + t, tint(A.village(), c), [-16, -30, 136, 140], 92, 5); add('pop' + t, tint(A.pawn('var(--t)'), c), [-14, -26, 28, 44], 14, 9);
   add('cloth' + t, X.ink(`<path d="M4 6H92L74 32L92 58H4z" fill="${c}"/><path d="M4 40H80L92 58H4z" fill="#0002"/>`) , [0, 0, 98, 64], 32, 4); });
@@ -37,8 +39,8 @@ async function atlas() {
   const can = document.createElement('canvas'); can.width = can.height = SIZE; const c = can.getContext('2d'); let x = 0, y = 0, row = 0;
   for (const j of jobs.sort((a, b) => b.h * b.res - a.h * a.res)) {
     const w = Math.ceil(j.w * j.res), h = Math.ceil(j.h * j.res); if (x + w + 8 > SIZE) { x = 0; y += row + 8; row = 0; } if (y + h > SIZE) throw Error('the picture is full');
-    const m = new Image(); m.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${j.x} ${j.y} ${j.w} ${j.h}">${/^pop/.test(j.name) ? STYLE.replace('stroke-width:8', 'stroke-width:4.4').replace('1.8', '1.1') : STYLE}${j.svg}</svg>`); await m.decode(); c.drawImage(m, x, y, w, h);
-    S[j.name] = { uv: [x / SIZE, y / SIZE, w / SIZE, h / SIZE], w: j.w / 100, h: j.h / 100, low: (j.y + j.h - j.base) / 100, cx: (j.x + j.w / 2 - (/^(pop|tree|cyp|lime|gold$|pole|cloud|glow|beam|bolt|ring|star|petal|dust|rays)/.test(j.name) ? 0 : /^cloth/.test(j.name) ? 0 : A.COL[j.name] ? 100 : 50)) / 100 };
+    const m = new Image(); m.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${j.x} ${j.y} ${j.w} ${j.h}">${/^pop/.test(j.name) ? STYLE.replace('stroke-width:8', 'stroke-width:4.4').replace('1.8', '1.1') : STYLE}${typeof j.svg === 'function' ? j.svg() : j.svg}</svg>`); await m.decode(); c.drawImage(m, x, y, w, h);
+    S[j.name] = { uv: [x / SIZE, y / SIZE, w / SIZE, h / SIZE], w: j.w / 100, h: j.h / 100, low: (j.y + j.h - j.base) / 100, cx: (j.x + j.w / 2 - (/^(pop|tree|cyp|lime|gold$|pole|cloud|glow|beam|bolt|ring|star|petal|dust|rays|x-)/.test(j.name) ? 0 : /^cloth/.test(j.name) ? 0 : A.COL[j.name.replace('m-', '')] ? 100 : 50)) / 100 };
     x += w + 8; row = Math.max(row, h);
   }
   const t = new THREE.CanvasTexture(can); t.flipY = false; t.premultiplyAlpha = true; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;

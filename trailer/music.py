@@ -1,6 +1,6 @@
 # The music and every sound, made from numbers: python3 music.py OUT.wav. 120 beats a minute, so a bar is 2 seconds.
 import numpy as np, sys, wave
-R = 48000; LONG = 47; N = R * (LONG + 1); rnd = np.random.default_rng(7); dry = np.zeros((N, 2)); wet = np.zeros((N, 2))
+R = 48000; LONG = 63; N = R * (LONG + 1); rnd = np.random.default_rng(7); dry = np.zeros((N, 2)); wet = np.zeros((N, 2))
 hz = lambda m: 440 * 2 ** ((m - 69) / 12); tt = lambda s: np.arange(int(s * R)) / R
 def add(t, x, vol=1, pan=0, room=.3):
     i = int(t * R); x = x[:max(0, N - i)]; s = np.stack([x * np.cos((pan + 1) * np.pi / 4), x * np.sin((pan + 1) * np.pi / 4)], 1) * vol; dry[i:i + len(x)] += s; wet[i:i + len(x)] += s * room
@@ -63,23 +63,42 @@ for k in range(16): add(15 + k / 16, drum(90, .3, .7), .12 + .025 * k, 0, .2)
 add(14.6, swell(1.4), .3, 0, .3); impact(16, .9); [horn(16, m, 1.9, .2) for m in (65, 69, 74)]; add(16.05, noise(1.8, 700, 3000, 1.3) * (1 + .4 * np.sin(tt(1.8) * 37)), .13, 0, .6)
 # 18-20 it gets dark
 add(18, strings(26, 2, .5, 300), .5, 0, .3); add(18, choir(50, 2, .8), .16, -.3, .9); add(18, choir(57, 2, 1), .12, .3, .9); add(18.05, thunder(), .16, .4, .6); add(18.3, swell(1.68), .42, 0, .4); [add(18 + k * .5, drum(45, 1, .1), .5, 0, .4) for k in (0, 1, 2)]
-# 20-28 the gods, one a bar
-for n, (ch, top) in enumerate(((DM, 74), (BB, 77), (F, 81), (GM, 79))):
-    t = 20 + 2 * n + .05; impact(t, 1); [horn(t, m + 12, 1.0, .17) for m in ch]; horn(t + 1, top, .45, .2); horn(t + 1.5, top + (3 if n % 2 == 0 else 2), .45, .2); pad(t - .05, ch, 2, .1, .15); ost(t - .05, ch, 2, .13); [add(t + k, drum(60), .45, 0, .2) for k in (.7, .95, 1.2, 1.45, 1.7)]; add(t + 1.45, swell(.5), .2, 0, .2)
-add(20.06, thunder(), .5, -.4, .5); add(20.62, thunder(), .22, .5, .6); add(21.5, thunder(), .35, 0, .5); add(22.1, noise(1.8, 300, 5000, 1.6), .32, .1, .5); [add(24.1 + k * .09, bell(81 + (0, 4, 7, 12)[k % 4] + 12 * (k // 8), 1), .05, np.sin(k), .7) for k in range(16)]; add(26.1, noise(1.8, 60, 700, .8), .5, 0, .2); [add(26.6 + k * .25, clang(), .16, (-1) ** k * .5, .5) for k in range(4)]
-# 28-32 all twelve   32-38.5 the whole match
-for n, ch in enumerate((DM, F, BB, C, DM)): t = 28 + 2 * n; d = 2 if n < 5 else 2.5; ost(t, ch, d, .13); beat(t, d, .62); pad(t, ch, d, .09, .1); arp(t, ch, d, .125, .16)
-ost(38, A7, .5, .16); pad(38, A7, .5, .1, .1); beat(38, .5); tune(THEME, 28, horn, .2); tune([(0, 86, .75), (.75, 84, .25), (1, 81, .9)], 36, horn, .17); impact(28, .7); impact(32, .6)
-for k in range(12): add(28 + k * .22, drum(80 + k * 4, .5, .8), .32, (k - 6) / 8, .3); add(28 + k * .22, bell(62 + (0, 3, 7, 10, 12, 15, 19, 22, 24, 27, 31, 34)[k], 1), .07, (k - 6) / 8, .6)
-for k in range(40): add(32 + k * .14, noise(.03, 2500, 7000, 120), .12, .5 * (-1) ** k, .1) # the years ticking by
-add(36.6, swell(1.85), .34, 0, .3)
-# 38.5-41 stamping and clapping
-for k in range(5): add(38.5 + k * .5, drum(55), .8, 0, .25); add(38.5 + k * .5 + (.25 if k % 2 else 0), clap(), .5, .1, .4); k % 2 or add(38.75 + k * .5, drum(55), .5, 0, .2)
-for k, m in enumerate((74, 77, 79, 81, 82)): lyre(38.5 + k * .5, m, 1, .4)
-add(39.4, swell(1.62), .5, 0, .3)
-# 41-47 the name
-impact(41.06, 1.25); D = (50, 54, 57)
-[horn(41.06, m, 2.2, .17) for m in (62, 66, 69, 74)]; pad(41, D, 5.6, .1, .15); add(41.06, choir(74, 5, .2), .12, 0, .9); arp(42, D, 3.5, .25, .22); impact(42, .4); tune([(1.5, 81, .4), (2, 86, 1.8)], 41, horn, .16); [add(42.2 + k * .07, bell(86 + (0, 4, 7, 12)[k % 4], 1.4), .045, np.sin(k * 2), .8) for k in range(20)]; add(45, boom(2), .35, 0, .5); add(45, pluck(62, 2), .4, 0, .6)
+# 20-48 the gods: three seconds for the first four, then two for each. Every one has a sound of its own
+t = 20
+for n, (ch, top, d) in enumerate(((DM, 74, 3), (BB, 77, 3), (F, 81, 3), (C, 79, 3), (DM, 74, 2), (F, 77, 2), (GM, 79, 2), (A7, 76, 2), (BB, 77, 2), (C, 79, 2), (GM, 82, 2), (A7, 81, 2))):
+    soft = n in (1, 5, 6); impact(t + .05, .55 if soft else .95); pad(t, ch, d, .09, .15); ost(t, ch, d, .09 if soft else .14)
+    if not soft: [horn(t + .05, q + 12, 1.0, .16) for q in ch]
+    if n < 4: arp(t, ch, d, .25, .2); lyre(t + 1, top, 1, .3); lyre(t + 1.5, top + 3, 1, .3); lyre(t + 2, top + 5, 1, .3); [add(t + q, drum(60), .4, 0, .2) for q in (1, 1.5, 2, 2.5, 2.75)]
+    else: beat(t, d, .5 if soft else .66); arp(t, ch, d, .125, .13)
+    add(t + d - .55, swell(.55), .2, 0, .2); t += d
+tune(THEME, 32, horn, .17); tune(THEME, 40, horn, .2)
+add(20.06, thunder(), .5, -.4, .5); add(20.35, thunder(), .25, .5, .6); add(21.25, thunder(), .4, .4, .5)
+for k in range(24): add(22.6 + k * .062, bell(74 + (0, 2, 4, 7, 9)[k % 5] + 12 * (k // 10), .9), .045, np.sin(k), .8) # the pearl stairs, step by step
+add(26, bell(62, 3), .1, 0, .9); [add(26.1 + k * .11, pluck(62 + (0, 4, 7, 12, 16, 19, 24)[k % 7] + 5, 2, .8), .3, np.sin(k), .6) for k in range(14)]
+def tweet(f): t = tt(.12); return np.sin(2 * np.pi * (f * t + 5200 * t * t)) * np.sin(np.pi * t / .12) ** 2
+for k in range(18): add(29.3 + k * .145 + rnd.random() * .06, tweet(2100 + rnd.random() * 1300), .07, rnd.random() * 1.6 - .8, .5); add(29.2 + k * .15, noise(.09, 600, 2600, 30), .1, (-1) ** k * .6, .3)
+for q in (32.1, 33.1): add(q, clang(), .8, .2, .8); add(q, drum(42, 1.2, 1), .9, .2, .3)
+add(32, noise(2, 40, 500, .5), .3, 0, .2); [add(34.15 + k * .08, pluck(65 + (0, 2, 4, 7, 9, 12)[k % 6] + 12 * (k // 6), .7, .6), .16, np.sin(k * 3), .4) for k in range(18)]
+[add(36 + k * .13, bell(86 + (0, 3, 7, 10, 14)[k % 5], 1.8), .05, np.sin(k * 2), .9) for k in range(14)]; add(36, choir(74, 2, .5), .1, 0, .9)
+for k in range(16): add(38 + k * .125, drum(48, .3, 1.2), .3, 0, .2)
+[add(38.1 + k * .21, noise(.4, 900, 7000, 9), .12, (-1) ** k * .7, .3) for k in range(8)]
+[add(40 + k * .25, clap(), .32, (-1) ** k * .3, .3) for k in range(8)]; [add(40.1 + k * .25, bell(81 + (0, 4, 7, 9)[k % 4], .5), .05, .4, .4) for k in range(7)]
+[add(42.1 + k * .2, noise(.16, 1500, 9000, 24), .16, np.sin(k * 2), .3) for k in range(9)]
+def creak(): t = tt(.7); return filt(saw(70, .7) * (1 + np.sin(t * 60)), 200, 1400) * np.sin(np.pi * t / .7)
+add(44.1, creak(), .14, -.5, .5); add(44.8, creak(), .1, .5, .5); add(44.06, bell(50, 3), .2, 0, .8)
+add(46, noise(2, 60, 700, .4), .5, 0, .4); [add(46.2 + k * .1 + rnd.random() * .05, tweet(320 + rnd.random() * 500), .13, rnd.random() * 1.6 - .8, .5) for k in range(16)]
+# 48-54.5 the whole match, from above
+for n, ch in enumerate((BB, C, DM)): u = 48 + 2 * n; d = 2 if n < 2 else 2.5; ost(u, ch, d, .13); beat(u, d, .62); pad(u, ch, d, .09, .1); arp(u, ch, d, .125, .16)
+tune([(0, 77, .75), (.75, 79, .25), (1, 81, .9), (2, 84, .5), (2.5, 79, .5), (3, 81, .9), (4, 86, .75), (4.75, 84, .25), (5, 81, 1.2)], 48, horn, .2); impact(48, .7)
+for k in range(40): add(48 + k * .14, noise(.03, 2500, 7000, 120), .12, .5 * (-1) ** k, .1) # the years ticking by
+add(52.6, swell(1.85), .34, 0, .3)
+# 54.5-57 stamping and clapping
+for k in range(5): add(54.5 + k * .5, drum(55), .8, 0, .25); add(54.5 + k * .5 + (.25 if k % 2 else 0), clap(), .5, .1, .4); k % 2 or add(54.75 + k * .5, drum(55), .5, 0, .2)
+for k, m in enumerate((74, 77, 79, 81, 82)): lyre(54.5 + k * .5, m, 1, .4)
+add(55.4, swell(1.62), .5, 0, .3)
+# 57-63 the name
+impact(57.06, 1.25); D = (50, 54, 57)
+[horn(57.06, m, 2.2, .17) for m in (62, 66, 69, 74)]; pad(57, D, 5.6, .1, .15); add(57.06, choir(74, 5, .2), .12, 0, .9); arp(58, D, 3.5, .25, .22); impact(58, .4); tune([(1.5, 81, .4), (2, 86, 1.8)], 57, horn, .16); [add(58.2 + k * .07, bell(86 + (0, 4, 7, 12)[k % 4], 1.4), .045, np.sin(k * 2), .8) for k in range(20)]; add(61, boom(2), .35, 0, .5); add(61, pluck(62, 2), .4, 0, .6)
 
 # a big stone hall, then an even loudness
 L = int(2.6 * R); ir = np.stack([filt(rnd.normal(size=L), 180, 5200) * np.exp(-np.arange(L) / R * 2.6) for _ in 'lr'], 1); ir /= np.sqrt((ir ** 2).sum(0)); n = N + L
