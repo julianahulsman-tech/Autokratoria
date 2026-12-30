@@ -164,5 +164,5 @@
   icon.book = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2H20V19H7Q5 19 5 21Q5 22 7 22H20" fill="#f6ecd8"/><path d="M5 2H20V18H7Q5 18 5 21z" fill="#6a5f73"/><path d="M8.500 12H16.500M9.500 12V8.500M12.500 12V8.500M15.500 12V8.500M8 8.500L12.500 5L17 8.500z" stroke="#f6ecd8" stroke-width="1.500" fill="none"/></svg>';
   for (const k in icon) icon[k] = icon[k].replace(/(<svg[^>]*>)(.*)(<\/svg>)/s, (_, a, m, z) => `${a}<g class="oi">${m}</g>${m}${z}`);
   document.head.appendChild(document.createElement('style')).textContent = css;
-  window.Art = { INK, B, village, icon, COL, defs, border, paint, sea, scroll, rays, sun, banner, flag, pawn };
+  window.Art = { INK, B, village, icon, COL, defs, border, paint, sea, scroll, rays, sun, banner, flag, pawn, siteArt: site, extra: { ink, tree, cyp, rock, nug, temple } }; // the last two are for the trailer
 })();

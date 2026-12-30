@@ -1,0 +1,11 @@
+// Saves the trailer as pictures, one frame at a time. node render.js FROM TO OUT [FPS] [WORKER WORKERS], or: node render.js at 1,5.5,20 OUT
+const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
+const LIB = process.env.LIB || path.join(__dirname, 'node_modules'), files = { '/three.js': LIB + '/three/build/three.module.js', '/opentype.js': LIB + '/opentype.js/dist/opentype.js' }, type = { js: 'text/javascript', html: 'text/html', ttf: 'font/ttf', woff2: 'font/woff2' };
+(async () => {
+  const [a, b, out, fps = 30, w = 0, n = 1] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
+  const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = files[u] || (u.startsWith('/game/') ? path.join(__dirname, '..', path.basename(u)) : path.join(__dirname, path.normalize(u === '/' ? '/index.html' : u))); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': type[f.split('.').pop()] || 'text/plain' }); r.end(d); }); }); await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const br = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-proxy-server'] }), p = await br.newPage({ viewport: { width: 1920, height: 1080 } }); p.on('pageerror', e => { console.log('ERROR', e.message, (e.stack || '').split('\n')[1]); process.exit(1); }); p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 900)));
+  await p.goto(`http://127.0.0.1:${srv.address().port}/`); await p.waitForFunction(() => window.ready); const long = await p.evaluate(() => window.ready), shot = async (t, name) => { const s = Date.now(), k = await p.evaluate(t => window.frame(t), t); await p.screenshot({ path: `${out}/${name}`, type: 'jpeg', quality: 95 }); return [k, Date.now() - s]; };
+  if (a === 'at') for (const t of b.split(',')) console.log(t, ...await shot(+t, `t${t}.jpg`)); else for (let f = Math.round(a * fps); f < Math.round(Math.min(b, long) * fps); f++) if (f % n == w && !fs.existsSync(`${out}/f${String(f).padStart(5, '0')}.jpg`)) await shot(f / fps, `f${String(f).padStart(5, '0')}.jpg`);
+  await br.close(); process.exit();
+})().catch(e => { console.log('FAIL', e.message); process.exit(1); });
