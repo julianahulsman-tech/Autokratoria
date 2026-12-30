@@ -95,7 +95,7 @@ export class Stage {
       fragmentShader: LIGHT + `uniform sampler2D tex;uniform vec3 sunc;varying vec2 t,o;varying vec4 vi,vm,vr;varying vec3 wp;void main(){vec4 c=texture2D(tex,t);if(vm.z>.5&&vm.z<1.5){gl_FragColor=vec4(vec3(.09,.04,.2)*c.a,c.a)*.42*vm.x*exp(-distance(wp,cam)*.012);return;}if(c.a<.004)discard;
       if(vm.y>.5){vec3 q=c.rgb*vi.rgb*vm.x;gl_FragColor=vec4(q,0.);return;}
       vec2 px=vr.zw*vec2(.011,-.013);float edge=c.a*(1.-texture2D(tex,t+vec2(px.x*.6,px.y)).a);vec3 q=c.rgb;q=mix(q,vi.rgb*c.a*(.35+.65*dot(q,vec3(.33))/max(c.a,.01)),vi.a);
-      q*=mix(shade*.98,warm*1.08,smoothstep(.0,.9,o.y));q+=sunc*edge*.95;q=mix(q,air(q/max(c.a,.01),wp)*c.a,1.);gl_FragColor=vec4(q,c.a)*vm.x;}` });
+      q*=mix(shade*.98,warm*1.08,smoothstep(.0,.9,o.y));if(vm.w<0.){float hi=smoothstep(.62,1.,max(c.r,max(c.g,c.b)));q=mix(q,c.rgb*(1.02+.3*hi*smoothstep(.55,.0,o.y)),-vm.w);}q+=sunc*edge*.95;q=mix(q,air(q/max(c.a,.01),wp)*c.a,1.);gl_FragColor=vec4(q,c.a)*vm.x;}` });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.scene.add(this.mesh);
   }
   trees() { // one by one, so that the forests have depth

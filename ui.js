@@ -129,7 +129,7 @@
   }
 
   // ---- the panel for one tile
-  const face = k => `<svg class="face" viewBox="-8 -22 220 220" aria-hidden="true"><use href="#t-${k}"/></svg>`;
+  const face = k => `<svg class="face" viewBox="-10 -32 220 220" aria-hidden="true"><use href="#t-${k}"/></svg>`;
   function option(id, label, gain, c, need, note, main) {
     const r = G.check(g, PL, c), n = easy ? sending() : Math.max(1, Math.min(3, v.idle || v.pops)); if (easy) c = { ...c, pops: Math.min(n, v.idle) };
     return `<button id="${id}" class="act ${r.ok && main !== false ? 'go' : ''}" data-cmd='${JSON.stringify(c)}' aria-disabled="${!r.ok}"><b>${label}</b><small>${gain}</small>${r.cost && Object.keys(r.cost).length ? cost(r.cost) : ''}<small class="c">${!need ? '' : v.idle ? `${Math.ceil(need / n / G.speedOf(g, ME))} s with ${many(n, 'pop')}` : 'No idle pops now. It waits until you give it some'}${note ? `${need ? '. ' : ''}${note}` : ''}${r.later ? `. You can build it now, and it will work once you give it ${paid(r.later)}` : ''}</small>${r.ok ? '' : `<span class="why">${esc(r.why)}</span>`}</button>`;
