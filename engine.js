@@ -142,11 +142,12 @@
     g.own = Array(N).fill(-1); // which team controls each tile
     g.at = Array(N).fill(null); // building on each tile: {t: team, v: village, type}. A ground also has fed: it was given its items. A temple is type 'temple' with a god
     g.path = Array(N).fill(-1); // whose path is on each tile
+    g.also = {}; // teams whose roads cross that path: {tile: [teams]}
     g.used = {}; g.jobs = []; g.jobN = 0; // work under way
     g.villages = []; g.players = []; g.teams = [];
     const count = Math.min(3, Math.max(2, o.teams || 3)), size = [1, 2, 3].includes(o.size) ? o.size : 3, bots = shuffle(g, BOT_NAMES);
     for (let t = 0; t < count; t++) {
-      g.teams.push({ id: t, name: o.names ? o.names[t] : t === 0 && o.name ? String(o.name).slice(0, 18) : NAMES[t], res: { ...START }, prestige: 0, orders: 'free', firstTemple: null });
+      g.teams.push({ id: t, name: o.names ? o.names[t] : t === 0 && o.name ? String(o.name).slice(0, 18) : o.name && String(o.name).slice(0, 18).toLowerCase() === NAMES[t].toLowerCase() ? NAMES[0] : NAMES[t], res: { ...START }, prestige: 0, orders: 'free', firstTemple: null });
       // o.seats: for each team a list of its people. A team without people gets bots.
       const crew = o.seats && o.seats[t].length ? o.seats[t] : null;
       for (let p = 0; p < (crew ? crew.length : size); p++) { const seat = crew && crew[p], human = o.seats ? !!seat : !o.allBots && t === 0 && p === 0; g.players.push({ id: g.players.length, team: t, bot: !human, name: seat ? seat.name : human ? 'You' : bots.pop(), ready: !human, think: ri(g, 1, 6) }); }
@@ -187,6 +188,11 @@
   const templeIn = (g, id) => g.at.some(b => b && b.v === id && b.god) || g.jobs.some(j => j.v === id && j.kind === 'temple');
   const jobAt = (g, i) => g.jobs.find(j => j.tile === i && j.kind !== 'road' && j.kind !== 'flag');
 
+  // ---- roads. Several teams can have a road on one tile, so nobody can wall off a village or lose a tile in a race.
+  const roadsOn = (g, i) => g.path[i] < 0 ? [] : [g.path[i], ...(g.also[i] || [])], hasRoad = (g, t, i) => roadsOn(g, i).includes(t), rivalRoads = (g, t, i) => roadsOn(g, i).filter(o => o !== t);
+  const lay = (g, t, i) => { if (hasRoad(g, t, i)) return; if (g.path[i] < 0) g.path[i] = t; else g.also[i] = [...(g.also[i] || []), t]; };
+  function clearRivals(g, t, i, what) { for (const o of rivalRoads(g, t, i)) say(g, `${g.teams[t].name} ${what}`, o); g.path[i] = hasRoad(g, t, i) ? t : -1; delete g.also[i]; }
+
   // ---- pops
   // A team always has 8, shared out between its players: 8, or 4 and 4, or 3, 3 and 2. Everyone moves only their own.
   const popsOf = () => POPS.team;
@@ -201,7 +207,7 @@
   const trim = g => { for (const p of g.players) for (let k = g.jobs.length - 1, over = -idleOf(g, p); over > 0 && k >= 0; k--) { const j = g.jobs[k], n = j.t === p.team ? Math.min(over, onJob(j, p)) : 0; if (n) { put(j, p, onJob(j, p) - n); over -= n; } } };
   const drop = (g, j) => { g.jobs = g.jobs.filter(o => o !== j); };
   function addJob(g, p, job, n) { const j = { id: ++g.jobN, t: p.team, done: 0, pops: 0, crew: {}, by: p.id, ...job }; put(j, p, Math.max(0, Math.min(n, idleOf(g, p)))); g.jobs.push(j); }
-  const roadLeft = (g, t, i) => { const r = routeTo(g, t, i); return !r ? null : villageAt(g, i) || g.path[i] === t ? r : [...r, i]; };
+  const roadLeft = (g, t, i) => { if (g.at[i]) return null; const r = routeTo(g, t, i); return !r ? null : villageAt(g, i) || hasRoad(g, t, i) ? r : [...r, i]; };
   const SPEED = 1.25, speedOf = (g, t) => hasGod(g, t, 'hephaestus') ? SPEED : 1; // work a second by each pop
   function secondsLeft(g, j, n) { const p = n === undefined ? j.pops : n; if (!p) return null; const w = j.kind === 'road' ? (roadLeft(g, j.t, j.tile) || []).length * WORK.road - j.done : j.need - j.done; return Math.max(1, Math.ceil(w / p / speedOf(g, j.t))); }
   // Each piece of land gives its item once, so removing a building and starting again gives nothing.
@@ -220,17 +226,17 @@
       if (j.kind === 'road') {
         while (j.done >= WORK.road && g.jobs.includes(j)) {
           const r = roadLeft(g, j.t, j.tile); if (!r) { say(g, 'A road was blocked, so its pops are idle again', j.t); drop(g, j); break; } if (!r.length) { arrive(g, j); break; }
-          j.done -= WORK.road; g.path[r[0]] = j.t; j.laid++; if (r.length === 1) { if (villageAt(g, j.tile)) arrive(g, j); else drop(g, j); }
+          j.done -= WORK.road; lay(g, j.t, r[0]); j.laid++; if (r.length === 1) { if (villageAt(g, j.tile)) arrive(g, j); else drop(g, j); }
         }
       } else if (j.done >= j.need) {
         if (j.kind === 'flag') { unite(g, j.t, villageAt(g, j.tile)); continue; }
         drop(g, j); const i = j.tile;
-        if (j.kind === 'take') { const from = g.path[i]; g.path[i] = j.t; if (from >= 0 && from !== j.t) say(g, `${T.name} took over a road from ${g.teams[from].name}`); }
-        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].fed = j.fed; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, j.type === 'influencer' ? influenceRange(g, j.t) : BUILDING_RANGE); // free land only, never a rival's or a village's
+        if (j.kind === 'take' && rivalRoads(g, j.t, i).length) { say(g, `${T.name} took over a road from ${rivalRoads(g, j.t, i).map(o => g.teams[o].name).join(' and ')}`); clearRivals(g, j.t, i, 'took over one of your roads'); g.path[i] = j.t; }
+        if (j.kind === 'build' || j.kind === 'ground') { g.at[i] = { t: j.t, v: j.v, type: j.type }; if (j.kind === 'ground') g.at[i].fed = j.fed; clearRivals(g, j.t, i, 'built over one of your roads'); claim(g, j.t, i, j.type === 'influencer' ? influenceRange(g, j.t) : BUILDING_RANGE); // free land only, never a rival's or a village's
           if (BUILD[j.type] && BUILD[j.type].res) give(g, i); }
         if (j.kind === 'temple') {
           const was = prestigeRate(g, j.t), now = () => prestigeRate(g, j.t);
-          g.at[i] = { t: j.t, v: j.v, type: 'temple', god: j.god }; if (g.path[i] !== j.t) g.path[i] = -1; claim(g, j.t, i, BUILDING_RANGE); if (T.firstTemple === null) T.firstTemple = year(g);
+          g.at[i] = { t: j.t, v: j.v, type: 'temple', god: j.god }; clearRivals(g, j.t, i, 'built over one of your roads'); claim(g, j.t, i, BUILDING_RANGE); if (T.firstTemple === null) T.firstTemple = year(g);
           say(g, `${T.name} built a temple to ${GODS[j.god].name} in ${g.villages[j.v].name}`); if (now() > was) say(g, `You now get ${now()} prestige a year, up from ${was}`, j.t);
           // A new power also pays out for the buildings that already gave their item.
           for (const b of g.at) if (b && b.t === j.t && !b.wait && boostOf(j.god, b.type)) T.res[BUILD[b.type].res] += boostOf(j.god, b.type);
@@ -262,7 +268,7 @@
   // ---- paths
   function network(g, t) { // tiles joined to one of the team's villages by its paths and buildings
     const seen = new Set(villagesOf(g, t).map(v => v.tile)), todo = [...seen];
-    while (todo.length) for (const j of NEAR[todo.pop()]) if (!seen.has(j) && (g.path[j] === t || (g.at[j] && g.at[j].t === t))) { seen.add(j); todo.push(j); }
+    while (todo.length) for (const j of NEAR[todo.pop()]) if (!seen.has(j) && (hasRoad(g, t, j) || (g.at[j] && g.at[j].t === t))) { seen.add(j); todo.push(j); }
     return seen;
   }
   const isJoined = (g, t, i, net) => { net = net || network(g, t); return net.has(i) || NEAR[i].some(j => net.has(j)); };
@@ -272,8 +278,8 @@
     const far = new Map(open.map(j => [j, 0]));
     for (let k = 0; k < open.length; k++) {
       const a = open[k];
-      if (NEAR[a].includes(i)) { const out = []; for (let j = a; j >= 0 && !net.has(j); j = from.get(j)) if (g.path[j] !== t) out.push(j); return out.reverse(); }
-      for (const j of NEAR[a]) if (!from.has(j) && j !== i && !g.at[j] && !villageAt(g, j) && !jobAt(g, j) && (g.path[j] < 0 || g.path[j] === t)) { from.set(j, a); far.set(j, far.get(a) + 1); open.push(j); }
+      if (NEAR[a].includes(i)) { const out = []; for (let j = a; j >= 0 && !net.has(j); j = from.get(j)) if (!hasRoad(g, t, j)) out.push(j); return out.reverse(); }
+      for (const j of NEAR[a]) if (!from.has(j) && j !== i && !g.at[j] && !villageAt(g, j) && !jobAt(g, j)) { from.set(j, a); far.set(j, far.get(a) + 1); open.push(j); }
     }
     return null;
   }
@@ -288,7 +294,8 @@
     if (c.do === 'ready') return g.phase !== 'plan' ? no('Already started') : fine(() => { p.ready = !!c.on; });
     if (c.do === 'orders') return ['free', 'help', 'stop'].includes(c.to) ? fine(() => { team.orders = c.to; trim(g); }) : no('Unknown order');
     if (c.do === 'pops' || c.do === 'cancel') {
-      const j = g.jobs.find(j => j.id === c.job && j.t === t); if (!j) return no('That job is finished');
+      const j = g.jobs.find(j => j.t === t && (c.kind ? j.kind === c.kind && j.tile === i : j.id === c.job)); // screens name a job by place, as its number can differ for a moment online
+      if (!j) return no('That job is finished');
       if (c.do === 'cancel' && j.by !== p.id && !g.players[j.by].bot) return no(`Only ${g.players[j.by].name} can cancel this`);
       if (c.do === 'cancel') return fine(() => { for (const r in j.cost || {}) team.res[r] += j.cost[r]; drop(g, j); });
       if (!Number.isInteger(c.n) || c.n < 0) return no('Not a number of pops');
@@ -361,16 +368,16 @@
         if (v && v.t === t) return no('This village is already yours');
         if (v && v.t !== FREE) return no(`${v.name} has already united with ${g.teams[v.t].name}`);
         if (!v && (b || jobAt(g, i))) return no('Something is already built here');
-        if (g.path[i] === t) return no('Your road is already here');
-        if (g.path[i] >= 0) return no(mine ? 'Take over the road that is here' : `${g.teams[g.path[i]].name} has a road here. You can only take over roads in your own area`);
+        if (hasRoad(g, t, i)) return no('Your road is already here');
+        if (mine && rivalRoads(g, t, i).length) return no('Take over the road that is here');
         if (g.jobs.some(j => j.t === t && j.kind === 'road' && j.tile === i)) return no('Your pops are already building this road');
         const r = roadLeft(g, t, i); if (!r) return no('No way through for a road'); if (v && !r.length) return no('Your road is already here. Now raise your flag');
         const out = ready({}, { kind: 'road', laid: 0 }); if (!out.ok) return out;
         return { ...out, run: () => { out.run(); if (v) say(g, `${team.name} is building a road to ${v.name}`); } };
       }
       case 'take': {
-        if (!(g.path[i] >= 0) || g.path[i] === t) return no('There is no rival road here');
-        if (!mine) return no(`${g.teams[g.path[i]].name} has a road here. You can only take over roads in your own area`);
+        const from = rivalRoads(g, t, i); if (!from.length) return no('There is no rival road here');
+        if (!mine) return no(`${g.teams[from[0]].name} has a road here. You can only take over roads in your own area`);
         if (jobAt(g, i)) return no('Your pops are already working here');
         return ready({}, { kind: 'take', need: WORK.road });
       }
@@ -415,7 +422,7 @@
     const vs = villagesOf(g, t), count = {}; vs.forEach(v => count[v.id] = countIn(g, v.id));
     const land = shuffle(g, g.own.map((o, i) => o === t && !g.at[i] && !villageAt(g, i) && !jobAt(g, i) ? i : -1).filter(i => i >= 0));
     if (!helper && rnd(g) >= lv.noise) {
-      const steal = land.find(i => g.path[i] >= 0 && g.path[i] !== t); if (steal !== undefined && rnd(g) < 0.2 && act({ do: 'take', tile: steal, pops: small })) return;
+      const steal = land.find(i => rivalRoads(g, t, i).length); if (steal !== undefined && rnd(g) < 0.2 && act({ do: 'take', tile: steal, pops: small })) return;
       const has = k => hasGod(g, t, k) || g.jobs.some(j => j.t === t && j.god === k), some = templesOf(g, t).length > 0, coming = some || g.jobs.some(j => j.t === t && j.kind === 'temple');
       const n = k => g.at.filter(b => b && b.t === t && b.type === k).length, dig = g.jobs.filter(j => j.t === t && j.kind === 'ground');
       if (some) for (const v of g.villages) if (v.t === FREE && isJoined(g, t, v.tile) && act({ do: 'flag', tile: v.tile, pops: big })) return;
@@ -460,7 +467,7 @@
   function view(g, t, id) { // id: the player who is looking. Without it, the pops of the whole team
     const me = g.players[id];
     return {
-      phase: g.phase, left: g.left, sec: g.sec, year: year(g), map: g.map, own: g.own, at: g.at, path: g.path, team: t, mapId: g.mapId,
+      phase: g.phase, left: g.left, sec: g.sec, year: year(g), map: g.map, own: g.own, at: g.at, path: g.path, also: g.also, team: t, mapId: g.mapId,
       villages: g.villages.map(v => ({ ...v, count: countIn(g, v.id), god: (g.at.find(b => b && b.v === v.id && b.god) || {}).god || null })),
       jobs: g.jobs.map(j => ({ ...j, mine: me ? onJob(j, me) : j.pops, left: secondsLeft(g, j), tiles: j.kind === 'road' ? (roadLeft(g, j.t, j.tile) || []).length : 0 })), pops: me ? shareOf(g, me) : popsOf(), idle: me ? idleOf(g, me) : idle(g, t), rest: me ? idle(g, t) - idleOf(g, me) : 0,
       res: { ...g.teams[t].res }, orders: g.teams[t].orders, used: g.used, events: active(g).map(k => ({ ...EVENTS[k], type: k })),
@@ -476,6 +483,6 @@
       teams: g.teams.map(o => o.id === t ? o : { ...o, orders: 'free', res: { wood: 0, food: hasGod(g, o.id, 'dionysus') ? o.res.food - o.res.food % 8 : 0, cotton: 0, gold: 0 } }) };
   }
 
-  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, BUILDING_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, templeIn, roadLeft, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod, isAwake };
+  const api = { QUICK, redact, RES, YEAR, YEARS, CAP, W, H, N, MAPS, TERRAIN, BUILD, GROUNDS, GODS, EVENTS, BOTS, NEAR, VILLAGE_GAP, VILLAGE_RANGE, INFLUENCER_RANGE, BUILDING_RANGE, FREE, WORK, POPS, popsOf, shareOf, idleOf, idle, jobAt, groundIn, templeIn, roadLeft, roadsOn, hasRoad, rivalRoads, secondsLeft, disc, dist, createGame, command, check, tick, view, ranking, yieldOf, speedOf, active, prestigeFor, groundsOf, prestigeRate, foodPrestige, templesOf, villagesOf, nearestVillage, countIn, routeTo, isJoined, influenceRange, hasGod, isAwake };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof self !== 'undefined' ? self : this);
