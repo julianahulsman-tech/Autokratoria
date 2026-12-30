@@ -335,6 +335,7 @@
       case 'temple': {
         const d = Object.hasOwn(GODS, c.god) && GODS[c.god]; if (!d) return no('Unknown god');
         if (v || b) return stop('Something is already built here', {});
+        if (TERRAIN[m].water) return stop('Temples can only be built on land', {});
         if (!mine) return stop(area(), {});
         if (jobAt(g, i)) return stop('Your pops are already working here', {});
         if (taken(g, t, c.god)) return stop(`Your team already has a temple to ${d.name}`, {});
@@ -423,7 +424,7 @@
       const rank = { zeus: 9, dionysus: 8.5, hephaestus: 7.5, poseidon: 6, athena: 5, themis: 4.5, hermes: 4, artemis: 3.5, demeter: 3, aphrodite: 2.5, apollo: 3 + n('stoa') * 2, ares: 3 + n('agora') * 2 };
       const best = gods => gods.filter(k => !has(k)).sort((a, b) => rank[b] - rank[a])[0], poorest = i => (g.map[i] === 'deep' ? 3 : g.used[i] ? 2 : g.map[i] === 'plain' ? 1 : 0);
       const bare = vs.filter(v => !templeIn(g, v.id) && count[v.id] < CAP), god = best(Object.keys(GODS).filter(k => n(GODS[k].ground)));
-      if (bare.length && god) { const i = land.filter(i => bare.includes(nearestVillage(g, t, i))).sort((a, b) => poorest(b) - poorest(a))[0]; if (i !== undefined && act({ do: 'temple', god, tile: i, pops: big })) return; }
+      if (bare.length && god) { const i = land.filter(i => !TERRAIN[g.map[i]].water && bare.includes(nearestVillage(g, t, i))).sort((a, b) => poorest(b) - poorest(a))[0]; if (i !== undefined && act({ do: 'temple', god, tile: i, pops: big })) return; }
       // A first ground at once, even without items. Later a new kind for a village without a temple, or more of the kinds that work.
       const sites = k => land.filter(i => count[nearestVillage(g, t, i).id] < CAP - (templeIn(g, nearestVillage(g, t, i).id) ? 0 : 1) && !/must be/.test(plan(g, p.id, { do: 'ground', type: k, tile: i }).why || '')).sort((a, b) => poorest(b) - poorest(a))[0];
       const fresh = bare.length && !god && !dig.length, rich = Object.keys(GODS).every(has) || !bare.length || T.res.wood + T.res.food + T.res.cotton >= 20;
