@@ -73,6 +73,12 @@ for n, (ch, top, d) in enumerate(((DM, 74, 3), (BB, 77, 3), (F, 81, 3), (C, 79, 
     add(t + d - .55, swell(.55), .2, 0, .2); t += d
 tune(THEME, 32, horn, .17); tune(THEME, 40, horn, .2)
 add(20.06, thunder(), .5, -.4, .5); add(20.35, thunder(), .25, .5, .6); add(21.25, thunder(), .4, .4, .5)
+# Pechos: struck by lightning, then a wave throws him against the camera
+def slide(a, b, s): t = tt(s); f = a * (b / a) ** (t / s); return np.sin(2 * np.pi * np.cumsum(f) / R + .5 * np.sin(t * 38)) * np.minimum(1, t / .02) * np.minimum(1, (s - t) / .05)
+def buzz(s): t = tt(s); return filt(saw(92, s) * (np.sin(t * 2 * np.pi * 16) > -.2), 300, 5200) * np.minimum(1, (s - t) / .05)
+add(21.25, buzz(.5), .3, .4, .15); add(21.8, slide(520, 190, .5), .15, .4, .2); [add(q, noise(.13, 500, 2200, 26), .32, .4, .2) for q in (22.2, 22.36)]
+add(46.3, swell(.42, 200, 4000), .5, -.3, .2); add(46.72, noise(.5, 200, 5000, 7), .6, .2, .3); add(46.72, slide(320, 1150, .4), .17, .2, .2)
+add(47.12, drum(70, .4, 1.6), .8, .2, .1); add(47.12, noise(.2, 300, 2600, 20), .7, .2, .1); add(47.4, slide(900, 420, .55), .12, .2, .15)
 for k in range(24): add(22.6 + k * .062, bell(74 + (0, 2, 4, 7, 9)[k % 5] + 12 * (k // 10), .9), .045, np.sin(k), .8) # the pearl stairs, step by step
 add(26, bell(62, 3), .1, 0, .9); [add(26.1 + k * .11, pluck(62 + (0, 4, 7, 12, 16, 19, 24)[k % 7] + 5, 2, .8), .3, np.sin(k), .6) for k in range(14)]
 def tweet(f): t = tt(.12); return np.sin(2 * np.pi * (f * t + 5200 * t * t)) * np.sin(np.pi * t / .12) ** 2
