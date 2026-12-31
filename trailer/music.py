@@ -79,9 +79,25 @@ def buzz(s): t = tt(s); return filt(saw(92, s) * (np.sin(t * 2 * np.pi * 16) > -
 add(21.25, buzz(.5), .3, .4, .15); add(21.8, slide(520, 190, .5), .15, .4, .2); [add(q, noise(.13, 500, 2200, 26), .32, .4, .2) for q in (22.2, 22.36)]
 add(46.3, swell(.42, 200, 4000), .5, -.3, .2); add(46.72, noise(.5, 200, 5000, 7), .6, .2, .3); add(46.72, slide(320, 1150, .4), .17, .2, .2)
 add(47.12, drum(70, .4, 1.6), .8, .2, .1); add(47.12, noise(.2, 300, 2600, 20), .7, .2, .1); add(47.4, slide(900, 420, .55), .12, .2, .15)
+def tweet(f): t = tt(.12); return np.sin(2 * np.pi * (f * t + 5200 * t * t)) * np.sin(np.pi * t / .12) ** 2
+# ...and what the other ten gods do to him
+def bonk(f=300): t = tt(.35); return np.sin(2 * np.pi * (f * t - f * .8 * t * t)) * np.exp(-t * 14)
+def boing(): t = tt(.7); return np.sin(2 * np.pi * (190 * t + 260 * t * t) + 5 * np.sin(2 * np.pi * 15 * t) * np.exp(-t * 4)) * np.exp(-t * 4)
+def yelp(q, d=.4): add(q, slide(480, 1050, d), .15, .2, .2)
+def stars(q): [add(q + k * .1, bell(91 + (0, 4, 7)[k % 3], .5), .06, .3, .4) for k in range(6)]
+add(24.3, bell(86, 1), .1, 0, .6); add(24.42, bell(90, 1), .1, 0, .6); [add(24.9 + k * .15, bonk(420 - k * 34), .4, .2, .2) for k in range(8)]
+add(27.45, noise(1.3, 2500, 9000, 2.2), .3, .4, .2); add(27.45, slide(300, 900, .5), .14, .4, .2)
+[add(q, tweet(1500), .22, .4, .3) for q in (30.0, 30.18, 30.36)]; add(30.75, noise(.25, 300, 2400, 16), .5, .4, .2); add(30.78, slide(420, 1200, 1.1), .16, 0, .3)
+add(33.1, noise(.3, 200, 1600, 14), .7, .3, .1); add(33.15, slide(700, 130, .5), .18, .3, .2); stars(33.45)
+add(34.8, boing(), .4, .3, .2); yelp(34.85, .8)
+[add(36.1 + k * .14, drum(120, .12, 1.5), .35, -.6 + k * .1, .2) for k in range(6)]; add(36.85, bonk(240), .7, -.4, .2); yelp(36.9, .7)
+for q in (38.72, 39.05, 39.2, 39.35, 39.5): add(q, noise(.09, 700, 5000, 40), .6, .3, .1); add(q, boing()[:int(.3 * R)], .2, .3, .1)
+yelp(38.76, .3)
+add(40.42, slide(300, 800, .36), .12, .4, .2); add(40.8, noise(.6, 300, 4500, 7), .8, .3, .3); [add(41.1 + k * .13, bonk(260 + k * 60), .3, .3, .3) for k in range(5)]
+add(42.45, slide(1300, 300, .45), .14, .4, .2); add(42.9, drum(60, .6, 1.4), 1, .3, .2); add(42.9, bonk(180), .6, .3, .1); stars(43.15)
+add(44.85, bonk(200), .7, .5, .2); add(45.19, boing(), .4, .5, .2); yelp(45.22, .7)
 for k in range(24): add(22.6 + k * .062, bell(74 + (0, 2, 4, 7, 9)[k % 5] + 12 * (k // 10), .9), .045, np.sin(k), .8) # the pearl stairs, step by step
 add(26, bell(62, 3), .1, 0, .9); [add(26.1 + k * .11, pluck(62 + (0, 4, 7, 12, 16, 19, 24)[k % 7] + 5, 2, .8), .3, np.sin(k), .6) for k in range(14)]
-def tweet(f): t = tt(.12); return np.sin(2 * np.pi * (f * t + 5200 * t * t)) * np.sin(np.pi * t / .12) ** 2
 for k in range(18): add(29.3 + k * .145 + rnd.random() * .06, tweet(2100 + rnd.random() * 1300), .07, rnd.random() * 1.6 - .8, .5); add(29.2 + k * .15, noise(.09, 600, 2600, 30), .1, (-1) ** k * .6, .3)
 for q in (32.1, 33.1): add(q, clang(), .8, .2, .8); add(q, drum(42, 1.2, 1), .9, .2, .3)
 add(32, noise(2, 40, 500, .5), .3, 0, .2); [add(34.15 + k * .08, pluck(65 + (0, 2, 4, 7, 9, 12)[k % 6] + 12 * (k // 6), .7, .6), .16, np.sin(k * 3), .4) for k in range(18)]

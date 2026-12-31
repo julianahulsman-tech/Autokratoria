@@ -4,7 +4,7 @@
 
 - `shots.js`: the scenes. Who stands where, where the camera goes, and the words. Change this first.
 - `stage.js`: the 3D world. It takes the game's own drawings from `art.js` and stands them on the painted map, with light from behind, glow and a soft blur.
-- `temples.js`, `props.js`: the temples from the front, and everything in the gods' own worlds (thunderbolt, pearl stairs, letter birds, turtle...).
+- `temples.js`, `props.js`, `gags.js`: the temples from the front, and everything in the gods' own worlds (thunderbolt, pearl stairs, letter birds, turtle...) and what they do to Pechos, the unluckiest pop of Greece.
 - `music.py`: the music and every sound, made from numbers. 120 beats a minute, and the big hits land on the pictures.
 - `render.js`: opens the scenes in an invisible browser and saves one picture for each frame.
 
