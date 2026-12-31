@@ -73,7 +73,7 @@ for n, (ch, top, d) in enumerate(((DM, 74, 3), (BB, 77, 3), (F, 81, 3), (C, 79, 
     add(t + d - .55, swell(.55), .2, 0, .2); t += d
 tune(THEME, 32, horn, .17); tune(THEME, 40, horn, .2)
 add(20.06, thunder(), .5, -.4, .5); add(20.35, thunder(), .25, .5, .6); add(21.25, thunder(), .4, .4, .5)
-# Pechos: struck by lightning, then a wave throws him against the camera
+# Atukhe: struck by lightning, then a wave throws him against the camera
 def slide(a, b, s): t = tt(s); f = a * (b / a) ** (t / s); return np.sin(2 * np.pi * np.cumsum(f) / R + .5 * np.sin(t * 38)) * np.minimum(1, t / .02) * np.minimum(1, (s - t) / .05)
 def buzz(s): t = tt(s); return filt(saw(92, s) * (np.sin(t * 2 * np.pi * 16) > -.2), 300, 5200) * np.minimum(1, (s - t) / .05)
 add(21.25, buzz(.5), .3, .4, .15); add(21.8, slide(520, 190, .5), .15, .4, .2); [add(q, noise(.13, 500, 2200, 26), .32, .4, .2) for q in (22.2, 22.36)]

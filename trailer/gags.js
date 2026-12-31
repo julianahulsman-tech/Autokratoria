@@ -1,4 +1,4 @@
-// Pechos, the unluckiest pop of Greece. He visits all twelve gods, and every visit ends badly.
+// Atukhe, the unluckiest pop of Greece. He visits all twelve gods, and every visit ends badly.
 // Every god leaves him with one more plaster (the number behind his name), so by the last one he is a wreck.
 import { clamp, mix, ease, part } from './stage.js';
 export default ({ sprite, sparks, hit, V }) => {
